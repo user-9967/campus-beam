@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=24');
+    await loadScriptOnce('/beam-codec.js?v=25');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=24');
+    await loadScriptOnce('/p2p-beam.js?v=25');
     return window.CampusBeamP2P;
   }
 
@@ -471,7 +471,14 @@
   const lensModePill = document.getElementById('lens-mode-pill');
   const lensQrCanvas = document.getElementById('lens-qr-canvas');
   const lensQrCaption = document.getElementById('lens-qr-caption');
+  const lensShareCodeBox = document.getElementById('lens-share-code-box');
+  const lensShareCodeEl = document.getElementById('lens-share-code');
   const lensUrlText = document.getElementById('lens-url-text');
+
+  function formatShareCode(rawCode) {
+    const clean = String(rawCode || '').trim();
+    return /^\d{6}$/.test(clean) ? `${clean.slice(0, 3)} ${clean.slice(3)}` : clean;
+  }
   const lensZoomBtn = document.getElementById('lens-zoom-btn');
   const lensSavePngBtn = document.getElementById('lens-save-png-btn');
   const lensSaveSvgBtn = document.getElementById('lens-save-svg-btn');
@@ -551,6 +558,14 @@
 
     lensUrlText.hidden = false;
     lensUrlText.textContent = directUrl;
+    if (lensShareCodeBox && lensShareCodeEl) {
+      if (item.code) {
+        lensShareCodeEl.textContent = formatShareCode(item.code);
+        lensShareCodeBox.hidden = false;
+      } else {
+        lensShareCodeBox.hidden = true;
+      }
+    }
     lastQrInstance = drawQrToCanvas(lensQrCanvas, directUrl, 240);
 
     if (zoomDialog?.open && activeZoomPayload !== null) {
@@ -619,14 +634,18 @@
           senderFileTitle.textContent = file.name;
           senderFileMeta.textContent = 'Preparing direct P2P room link…';
           activeP2pSession = await p2p.createP2pSenderSession(file, {
-            onReady: ({ shareUrl }) => {
+            onReady: ({ roomId, shareUrl }) => {
               lensPlaceholder.hidden = true;
               lensActiveBody.hidden = false;
               lensHeading.textContent = 'Live P2P QR';
               lensFileMeta.textContent = `${file.name} • ${formatBytes(file.size)}`;
               lensModePill.textContent = 'Direct P2P';
               lensModePill.classList.add('pill-success');
-              lensQrCaption.textContent = 'Point Google Lens or phone camera here — streams directly P2P up to 1 GB.';
+              lensQrCaption.textContent = 'Point Google Lens, or type the 6-digit code in Receiver on a PC without a camera.';
+              if (lensShareCodeBox && lensShareCodeEl) {
+                lensShareCodeEl.textContent = formatShareCode(roomId);
+                lensShareCodeBox.hidden = false;
+              }
               lensUrlText.hidden = false;
               lensUrlText.textContent = shareUrl;
               lastQrInstance = drawQrToCanvas(lensQrCanvas, shareUrl, 240, true);
@@ -695,6 +714,7 @@
       lensFileMeta.textContent = `${file.name} • ${formatBytes(file.size)} (${airgapSource.totalChunks} slices)`;
       lensModePill.textContent = passcode ? 'Encrypted QR' : 'Zero Wi-Fi';
       lensModePill.classList.add('pill-success');
+      if (lensShareCodeBox) lensShareCodeBox.hidden = true;
       lensQrCaption.textContent = 'Open CampusBeam Receiver on your phone to capture all slices.';
       lensUrlText.textContent = `${airgapSource.totalChunks} optical slices (local server offline)`;
       await renderAirgapFrame();
@@ -1056,10 +1076,11 @@
       const meta = document.createElement('div');
       meta.className = 'inbox-item-meta';
       const timeLabel = formatTime(item.createdAt);
+      const codeText = item.code ? ` • Code ${formatShareCode(item.code)}` : '';
       const encText = item.encrypted ? ' • PIN Locked' : '';
       const sliceText = item.totalChunks > 1 ? ` • ${item.totalChunks} slices` : '';
       const dlText = item.downloadCount > 0 ? ` • ${item.downloadCount} Lens download${item.downloadCount === 1 ? '' : 's'}` : '';
-      meta.textContent = `${formatBytes(item.size)}${sliceText}${encText}${dlText}${timeLabel ? ` • ${timeLabel}` : ''}`;
+      meta.textContent = `${formatBytes(item.size)}${codeText}${sliceText}${encText}${dlText}${timeLabel ? ` • ${timeLabel}` : ''}`;
 
       main.append(label, meta);
 
@@ -1942,64 +1963,178 @@
     markServerOffline();
   }
 
+  function parseReceiveCodeInput(raw) {
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return { code: '' };
+    if (/^https?:\/\//i.test(trimmed)) {
+      try {
+        const u = new URL(trimmed);
+        const beamParam = u.searchParams.get('beam');
+        if (beamParam) return { code: beamParam.replace(/[^a-zA-Z0-9_-]/g, '') };
+        if (u.pathname.startsWith('/d/')) return { directUrl: trimmed };
+      } catch {}
+    }
+    return { code: trimmed.replace(/[\s-]+/g, '') };
+  }
+
+  async function startP2pReceiveIntoUi(roomCode, ui) {
+    ui.card.hidden = false;
+    ui.saveEl.hidden = true;
+    ui.saveEl.removeAttribute('href');
+    if (ui.errorEl) ui.errorEl.hidden = true;
+    ui.progEl.value = 0;
+    ui.pctEl.textContent = '0%';
+    ui.metaEl.textContent = `Connecting to beam ${formatShareCode(roomCode)}…`;
+    ui.labelEl.textContent = 'Waiting for sender…';
+    if (ui.pillEl) ui.pillEl.textContent = 'Live P2P';
+
+    const p2p = await ensureP2pLoaded();
+    return p2p.joinP2pReceiverSession(roomCode, {
+      onMeta: (m) => {
+        ui.metaEl.textContent = `${m.name} • ${formatBytes(m.size)}`;
+        ui.labelEl.textContent = 'Receiving directly P2P…';
+      },
+      onProgress: ({ pct, mbps }) => {
+        ui.progEl.value = pct;
+        ui.pctEl.textContent = `${pct}%`;
+        ui.labelEl.textContent = `Receiving (${mbps} MB/s)`;
+      },
+      onComplete: ({ name, url }) => {
+        ui.progEl.value = 100;
+        ui.pctEl.textContent = '100%';
+        ui.labelEl.textContent = `Received ${name}`;
+        if (ui.pillEl) ui.pillEl.textContent = 'Ready';
+        ui.saveEl.href = url;
+        ui.saveEl.download = name;
+        ui.saveEl.textContent = `Save ${name}`;
+        ui.saveEl.hidden = false;
+        try {
+          ui.saveEl.click();
+        } catch {}
+        hasCompletedTransfer = true;
+        refreshActiveUsersSection();
+        announce(`${name} received cleanly`);
+      },
+      onError: (err) => {
+        ui.metaEl.textContent = err?.message || 'P2P connection interrupted.';
+        ui.labelEl.textContent = 'Transfer failed';
+        if (ui.pillEl) ui.pillEl.textContent = 'Error';
+      },
+    });
+  }
+
   async function checkIncomingBeamRoom() {
     const beamRoom = new URLSearchParams(window.location.search).get('beam');
     if (!beamRoom) return;
-    const card = document.getElementById('p2p-recv-card');
-    const metaEl = document.getElementById('p2p-recv-meta');
-    const labelEl = document.getElementById('p2p-recv-label');
-    const pctEl = document.getElementById('p2p-recv-pct');
-    const progEl = document.getElementById('p2p-recv-progress');
-    const saveEl = document.getElementById('p2p-recv-save');
+    const ui = {
+      card: document.getElementById('p2p-recv-card'),
+      metaEl: document.getElementById('p2p-recv-meta'),
+      labelEl: document.getElementById('p2p-recv-label'),
+      pctEl: document.getElementById('p2p-recv-pct'),
+      progEl: document.getElementById('p2p-recv-progress'),
+      saveEl: document.getElementById('p2p-recv-save'),
+      pillEl: document.getElementById('p2p-recv-pill'),
+    };
     const dismissEl = document.getElementById('p2p-recv-dismiss');
-    if (!card) return;
+    if (!ui.card) return;
 
-    card.hidden = false;
     let activeRecv = null;
     dismissEl?.addEventListener('click', () => {
       activeRecv?.close?.();
-      card.hidden = true;
+      ui.card.hidden = true;
     }, { once: true });
 
     try {
-      const p2p = await ensureP2pLoaded();
-      activeRecv = await p2p.joinP2pReceiverSession(beamRoom, {
-        onMeta: (m) => {
-          metaEl.textContent = `${m.name} • ${formatBytes(m.size)}`;
-          labelEl.textContent = 'Receiving directly P2P…';
-        },
-        onProgress: ({ pct, mbps }) => {
-          progEl.value = pct;
-          pctEl.textContent = `${pct}%`;
-          labelEl.textContent = `Receiving (${mbps} MB/s)`;
-        },
-        onComplete: ({ name, url }) => {
-          progEl.value = 100;
-          pctEl.textContent = '100%';
-          labelEl.textContent = `Received ${name}`;
-          const pill = document.getElementById('p2p-recv-pill');
-          if (pill) pill.textContent = 'Ready';
-          saveEl.href = url;
-          saveEl.download = name;
-          saveEl.textContent = `Save ${name}`;
-          saveEl.hidden = false;
-          try {
-            saveEl.click();
-          } catch {}
-          hasCompletedTransfer = true;
-          refreshActiveUsersSection();
-          announce(`${name} received cleanly`);
-        },
-        onError: (err) => {
-          metaEl.textContent = err?.message || 'P2P connection interrupted.';
-          labelEl.textContent = 'Transfer failed';
-        },
-      });
+      activeRecv = await startP2pReceiveIntoUi(beamRoom, ui);
     } catch (err) {
-      metaEl.textContent = err.message || 'Could not join P2P beam.';
-      labelEl.textContent = 'Connection unavailable';
+      ui.metaEl.textContent = err.message || 'Could not join P2P beam.';
+      ui.labelEl.textContent = 'Connection unavailable';
     }
   }
+
+  // --- Camera-less Receiver: 6-Digit Share Code Lookup ---
+  const codeRecvForm = document.getElementById('code-recv-form');
+  const codeRecvInput = document.getElementById('code-recv-input');
+  const codeRecvError = document.getElementById('code-recv-error');
+  const codeRecvUi = {
+    card: document.getElementById('code-recv-card'),
+    metaEl: document.getElementById('code-recv-meta'),
+    labelEl: document.getElementById('code-recv-label'),
+    pctEl: document.getElementById('code-recv-pct'),
+    progEl: document.getElementById('code-recv-progress'),
+    saveEl: document.getElementById('code-recv-save'),
+    pillEl: document.getElementById('code-recv-pill'),
+    errorEl: codeRecvError,
+  };
+  const codeRecvDismiss = document.getElementById('code-recv-dismiss');
+  let activeCodeRecv = null;
+
+  codeRecvDismiss?.addEventListener('click', () => {
+    activeCodeRecv?.close?.();
+    activeCodeRecv = null;
+    if (codeRecvUi.card) codeRecvUi.card.hidden = true;
+  });
+
+  codeRecvForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!codeRecvInput || !codeRecvUi.card) return;
+    codeRecvError.hidden = true;
+    activeCodeRecv?.close?.();
+    activeCodeRecv = null;
+
+    const parsed = parseReceiveCodeInput(codeRecvInput.value);
+    if (parsed.directUrl) {
+      window.location.href = parsed.directUrl;
+      return;
+    }
+
+    const code = parsed.code;
+    if (!/^[a-zA-Z0-9_-]{4,24}$/.test(code)) {
+      codeRecvError.textContent = 'Enter a valid 6-digit share code shown on the sending device.';
+      codeRecvError.hidden = false;
+      codeRecvInput.focus();
+      return;
+    }
+
+    try {
+      if (serverAvailable && /^\d{6}$/.test(code)) {
+        const res = await fetch(`/api/code/${encodeURIComponent(code)}`, { cache: 'no-store' });
+        if (res.ok) {
+          const { item } = await res.json();
+          if (item.encrypted) {
+            openWifiUnlockDialog(item);
+            return;
+          }
+          codeRecvUi.card.hidden = false;
+          codeRecvUi.metaEl.textContent = `${item.name} • ${formatBytes(item.size)}`;
+          codeRecvUi.labelEl.textContent = `Ready from Code ${formatShareCode(code)}`;
+          codeRecvUi.progEl.value = 100;
+          codeRecvUi.pctEl.textContent = '100%';
+          codeRecvUi.pillEl.textContent = 'Local Wi-Fi';
+          codeRecvUi.saveEl.href = item.directUrl || item.downloadUrl;
+          codeRecvUi.saveEl.download = item.name;
+          codeRecvUi.saveEl.textContent = `Save ${item.name}`;
+          codeRecvUi.saveEl.hidden = false;
+          try {
+            codeRecvUi.saveEl.click();
+          } catch {}
+          announce(`${item.name} ready from code ${code}`);
+          return;
+        }
+      }
+
+      if (p2pAvailable || (serverAvailable && typeof RTCPeerConnection === 'function')) {
+        activeCodeRecv = await startP2pReceiveIntoUi(code, codeRecvUi);
+        return;
+      }
+
+      throw new Error(`No active file found for code ${formatShareCode(code)}.`);
+    } catch (err) {
+      codeRecvUi.card.hidden = true;
+      codeRecvError.textContent = err?.message || `No active transfer found for code ${formatShareCode(code)}.`;
+      codeRecvError.hidden = false;
+    }
+  });
 
   function markServerOffline() {
     serverAvailable = false;

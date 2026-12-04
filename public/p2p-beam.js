@@ -19,8 +19,25 @@
   const MAX_BUFFERED_BYTES = 1024 * 1024;
 
   function makeRoomId() {
-    if (crypto.randomUUID) return crypto.randomUUID().replace(/-/g, '').slice(0, 10);
-    return Math.random().toString(36).slice(2, 12);
+    if (crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return String(100000 + (buf[0] % 900000));
+    }
+    return String(Math.floor(100000 + Math.random() * 900000));
+  }
+
+  async function makeUniqueRoomId() {
+    for (let i = 0; i < 4; i += 1) {
+      const code = makeRoomId();
+      try {
+        const existing = await getSignal(code, 'offer');
+        if (!existing) return code;
+      } catch {
+        return code;
+      }
+    }
+    return makeRoomId();
   }
 
   function waitForInitialIce(pc, timeoutMs = 3500) {
@@ -152,7 +169,7 @@
     if (typeof RTCPeerConnection !== 'function') {
       throw new Error('WebRTC P2P is unavailable in this browser.');
     }
-    const roomId = makeRoomId();
+    const roomId = await makeUniqueRoomId();
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const dc = pc.createDataChannel('campusbeam', { ordered: true });
     dc.binaryType = 'arraybuffer';

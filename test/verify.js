@@ -232,6 +232,15 @@ async function runTests() {
     assert.equal(dlRes.status, 200);
     assert.deepEqual(Buffer.from(await dlRes.arrayBuffer()), slicePayload);
 
+    // Verify 6-digit share code lookup for camera-less receiver PCs
+    assert.match(item.code, /^\d{6}$/);
+    const codeLookupRes = await fetch(`${baseUrl}/api/code/${item.code}`);
+    assert.equal(codeLookupRes.status, 200);
+    const codeLookupBody = await codeLookupRes.json();
+    assert.equal(codeLookupBody.item.id, item.id);
+    const missingCodeRes = await fetch(`${baseUrl}/api/code/000000`);
+    assert.equal(missingCodeRes.status, 404);
+
     // Verify direct Google Lens download route (/d/:id) for unencrypted files
     const directRes = await fetch(`${baseUrl}${item.directUrl}`);
     assert.equal(directRes.status, 200);
@@ -328,7 +337,7 @@ async function runTests() {
     assert.ok(Array.isArray(infoPayload.items));
     assert.ok(infoPayload.items.some((entry) => entry.id === item.id));
 
-    const landingUrls = ['/', '/app.js?v=24', '/beam-codec.js?v=24', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
+    const landingUrls = ['/', '/app.js?v=25', '/beam-codec.js?v=25', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
     let totalCompressedBytes = 0;
     for (const u of landingUrls) {
       const r = await fetch(`${baseUrl}${u}`, { headers: { 'Accept-Encoding': 'gzip, br' } });

@@ -208,6 +208,15 @@ function createAppServer(options = {}) {
   let totalBeams = 0;
   let totalBytesBeamed = 0;
 
+  function generateUniqueCode() {
+    const activeCodes = new Set(items.map((entry) => entry.code).filter(Boolean));
+    for (let i = 0; i < 16; i += 1) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      if (!activeCodes.has(code)) return code;
+    }
+    return String(crypto.randomInt(100000, 1000000));
+  }
+
   function removeSharedItem(id) {
     const t = forgetTimers.get(id);
     if (t) {
@@ -338,6 +347,7 @@ function createAppServer(options = {}) {
     }
     return {
       id: item.id,
+      code: item.code || '',
       kind: 'file',
       name: item.name,
       mimeType: item.mimeType,
@@ -743,6 +753,7 @@ function createAppServer(options = {}) {
 
       const item = {
         id: tx.id,
+        code: generateUniqueCode(),
         kind: 'file',
         name: tx.name,
         mimeType: tx.mimeType,
@@ -818,6 +829,7 @@ function createAppServer(options = {}) {
         if (aborted) return;
         const item = {
           id,
+          code: generateUniqueCode(),
           kind: 'file',
           name: fileName,
           mimeType,
@@ -878,6 +890,14 @@ function createAppServer(options = {}) {
       }
       rs.pipe(res);
       return;
+    }
+
+    // 6a-bis. Look up an active shared file by its 6-digit receive code (for camera-less PCs)
+    if (req.method === 'GET' && pathname.startsWith('/api/code/')) {
+      const code = decodeURIComponent(pathname.slice('/api/code/'.length)).replace(/\D/g, '');
+      const item = code ? items.find((entry) => entry.kind === 'file' && entry.code === code) : null;
+      if (!item) return sendJson(res, 404, { error: 'No active file found for that 6-digit code.' });
+      return sendJson(res, 200, { item: publicItemSummary(item) });
     }
 
     // 6b. Direct Google Lens / Phone Camera download route (/d/:id)

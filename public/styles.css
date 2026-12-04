@@ -1234,6 +1234,66 @@ dialog::backdrop {
   min-inline-size: 0;
 }
 
+.share-code-box,
+.code-recv-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 0.95rem;
+  border-radius: 0.9rem;
+  background: var(--well);
+  border: 1px solid var(--border);
+  box-shadow: var(--soft-inset);
+}
+
+.share-code-box {
+  background: var(--surface);
+  box-shadow: none;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.share-code-meta,
+.code-recv-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.12rem;
+}
+
+.share-code-label {
+  font-size: 0.78rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.share-code-actions,
+.code-recv-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.share-code-value {
+  font-size: 1.35rem;
+  font-weight: 850;
+  letter-spacing: 0.14em;
+  padding: 0.3rem 0.65rem;
+  border-radius: 0.6rem;
+  background: var(--well);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.code-recv-row input {
+  flex: 1 1 160px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .minimalist-stack {
   max-inline-size: 700px;
   margin-inline: auto;

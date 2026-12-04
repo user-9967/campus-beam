@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=25');
+    await loadScriptOnce('/beam-codec.js?v=26');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=25');
+    await loadScriptOnce('/p2p-beam.js?v=26');
     return window.CampusBeamP2P;
   }
 
@@ -1543,7 +1543,7 @@
   async function startCameraScanner(preferredDeviceId = '') {
     if (!navigator.mediaDevices?.getUserMedia) {
       cameraContextNote.hidden = false;
-      cameraContextNote.textContent = 'Live camera API unavailable here. Use "Paste Image" or drop a QR screenshot.';
+      cameraContextNote.textContent = 'Live camera requires HTTPS (e.g. campus-beam.pages.dev). Enter the 6-Digit Receive Code above or tap "Choose QR Photo / Camera".';
       return;
     }
     try {
@@ -1590,41 +1590,101 @@
   startScanBtn?.addEventListener('click', () => startCameraScanner(cameraSelect?.value || ''));
   stopScanBtn?.addEventListener('click', stopCameraScanner);
 
+  async function loadImageSource(blob) {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        const bmp = await createImageBitmap(blob);
+        return { source: bmp, width: bmp.width, height: bmp.height, release: () => bmp.close?.() };
+      } catch {}
+    }
+    const url = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      img.src = url;
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error('Image decode failed'));
+      });
+      return {
+        source: img,
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+        release: () => URL.revokeObjectURL(url),
+      };
+    } catch (err) {
+      URL.revokeObjectURL(url);
+      throw err;
+    }
+  }
+
+  async function tryDetectQrOnCanvas(canvas, ctx) {
+    if (barcodeDetector) {
+      try {
+        const hits = await barcodeDetector.detect(canvas);
+        if (hits.length > 0 && hits[0].rawValue) return hits[0].rawValue;
+      } catch {}
+    }
+    await ensureJsQrLoaded();
+    if (typeof window.jsQR === 'function') {
+      const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const code = window.jsQR(imgData.data, imgData.width, imgData.height, { inversionAttempts: 'attemptBoth' });
+      if (code?.data) return code.data;
+    }
+    return null;
+  }
+
   async function decodeQrFromImageBlob(blob) {
     if (!blob) return;
-    try {
-      const bitmap = await createImageBitmap(blob);
-      const ctx = scannerCanvas.getContext('2d', { willReadFrequently: true });
-      scannerCanvas.width = bitmap.width;
-      scannerCanvas.height = bitmap.height;
-      ctx.drawImage(bitmap, 0, 0);
-      bitmap.close();
+    cameraContextNote.hidden = false;
+    cameraContextNote.textContent = 'Scanning QR image…';
 
-      let decodedText = null;
-      if (barcodeDetector) {
-        try {
-          const hits = await barcodeDetector.detect(scannerCanvas);
-          if (hits.length > 0) decodedText = hits[0].rawValue;
-        } catch {}
+    let loaded = null;
+    try {
+      loaded = await loadImageSource(blob);
+      const { source, width, height } = loaded;
+      const ctx = scannerCanvas.getContext('2d', { willReadFrequently: true });
+
+      // Pass 1: scaled full frame (prevents 12MP–50MP mobile camera photos from exhausting RAM/CPU)
+      const maxDim = 1280;
+      const scale = Math.min(1, maxDim / Math.max(width, height));
+      scannerCanvas.width = Math.max(1, Math.round(width * scale));
+      scannerCanvas.height = Math.max(1, Math.round(height * scale));
+      ctx.drawImage(source, 0, 0, scannerCanvas.width, scannerCanvas.height);
+      let decodedText = await tryDetectQrOnCanvas(scannerCanvas, ctx);
+
+      // Pass 2: center 65% crop for distant camera photos where the QR code is small in the middle
+      if (!decodedText && Math.min(width, height) > 480) {
+        const cropW = Math.round(width * 0.65);
+        const cropH = Math.round(height * 0.65);
+        const cropX = Math.round((width - cropW) / 2);
+        const cropY = Math.round((height - cropH) / 2);
+        const cScale = Math.min(1, maxDim / Math.max(cropW, cropH));
+        scannerCanvas.width = Math.max(1, Math.round(cropW * cScale));
+        scannerCanvas.height = Math.max(1, Math.round(cropH * cScale));
+        ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, scannerCanvas.width, scannerCanvas.height);
+        decodedText = await tryDetectQrOnCanvas(scannerCanvas, ctx);
       }
-      if (!decodedText) {
-        await ensureJsQrLoaded();
-        if (typeof window.jsQR === 'function') {
-          const imgData = ctx.getImageData(0, 0, scannerCanvas.width, scannerCanvas.height);
-          const code = window.jsQR(imgData.data, imgData.width, imgData.height);
-          if (code?.data) decodedText = code.data;
-        }
-      }
+
       if (decodedText) {
         cameraContextNote.hidden = true;
-        handleDecodedQrString(decodedText);
+        const beamParsed = parseReceiveCodeInput(decodedText);
+        if (/^[a-zA-Z0-9_-]{4,24}$/.test(beamParsed.code) && /[?&]beam=/.test(decodedText) && codeRecvInput) {
+          codeRecvInput.value = formatShareCode(beamParsed.code);
+          codeRecvForm?.requestSubmit?.();
+          return;
+        }
+        await handleDecodedQrString(decodedText);
       } else {
         cameraContextNote.hidden = false;
-        cameraContextNote.textContent = 'No QR code detected in that image. Keep the full QR square visible.';
+        cameraContextNote.textContent = 'No QR code found in that image. Crop closer to the QR square or enter the 6-digit Receive Code above.';
         announce('No QR code detected');
       }
     } catch {
+      cameraContextNote.hidden = false;
+      cameraContextNote.textContent = 'Could not read that image format. Try a screenshot (PNG/JPG) or enter the 6-digit Receive Code above.';
       announce('Could not read selected image');
+    } finally {
+      loaded?.release?.();
     }
   }
 

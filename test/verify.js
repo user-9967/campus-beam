@@ -337,7 +337,7 @@ async function runTests() {
     assert.ok(Array.isArray(infoPayload.items));
     assert.ok(infoPayload.items.some((entry) => entry.id === item.id));
 
-    const landingUrls = ['/', '/app.js?v=25', '/beam-codec.js?v=25', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
+    const landingUrls = ['/', '/app.js?v=26', '/beam-codec.js?v=26', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
     let totalCompressedBytes = 0;
     for (const u of landingUrls) {
       const r = await fetch(`${baseUrl}${u}`, { headers: { 'Accept-Encoding': 'gzip, br' } });

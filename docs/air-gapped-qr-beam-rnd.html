@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CampusBeam — Air-Gapped QR Beam R&amp;D Specification</title>
+  <style>
+    @page {
+      size: A4;
+      margin: 14mm 14mm 16mm 14mm;
+      @bottom-left {
+        content: "CampusBeam R&D — Air-Gapped QR Beam";
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+      @bottom-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-size: 8.5pt;
+        color: #64748b;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 10pt;
+      line-height: 1.48;
+      color: #0f172a;
+      background: #ffffff;
+    }
+
+    .cover-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 20px 22px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+    }
+
+    .cover-kicker {
+      font-size: 8.5pt;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      margin-bottom: 6px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 20pt;
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+
+    .cover-sub {
+      margin: 0;
+      font-size: 10pt;
+      color: #e2e8f0;
+      max-width: 92%;
+    }
+
+    .meta-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .meta-card {
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .meta-label {
+      font-size: 7.5pt;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #475569;
+      font-weight: 700;
+    }
+
+    .meta-val {
+      font-size: 10.5pt;
+      font-weight: 800;
+      color: #0f172a;
+      margin-top: 2px;
+    }
+
+    h2 {
+      font-size: 13pt;
+      color: #1e3a8a;
+      border-bottom: 2px solid #dbeafe;
+      padding-bottom: 4px;
+      margin: 16px 0 8px;
+      break-after: avoid;
+    }
+
+    h3 {
+      font-size: 10.5pt;
+      color: #0f172a;
+      margin: 11px 0 5px;
+      break-after: avoid;
+    }
+
+    p {
+      margin: 0 0 8px;
+    }
+
+    ul, ol {
+      margin: 0 0 10px;
+      padding-left: 18px;
+    }
+
+    li {
+      margin-bottom: 4px;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 8.8pt;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      border-radius: 4px;
+      padding: 0.5px 4px;
+      color: #0f172a;
+    }
+
+    .diagram-card {
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: #ffffff;
+      margin: 10px 0 14px;
+      break-inside: avoid;
+    }
+
+    .diagram-title {
+      font-size: 9.5pt;
+      font-weight: 700;
+      color: #1e293b;
+      margin-bottom: 6px;
+    }
+
+    .diagram-caption {
+      font-size: 8.5pt;
+      color: #475569;
+      margin-top: 6px;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 8px 0 12px;
+      font-size: 9pt;
+      break-inside: avoid;
+    }
+
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-weight: 700;
+    }
+
+    tr:nth-child(even) td {
+      background: #f8fafc;
+    }
+
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      break-inside: avoid;
+    }
+
+    .box {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 12px;
+      background: #f8fafc;
+    }
+
+    .box-pros {
+      border-left: 4px solid #16a34a;
+      background: #f0fdf4;
+    }
+
+    .box-cons {
+      border-left: 4px solid #dc2626;
+      background: #fef2f2;
+    }
+
+    .box-warn {
+      border: 1px solid #f59e0b;
+      border-left: 4px solid #d97706;
+      background: #fffbeb;
+      border-radius: 8px;
+      padding: 9px 12px;
+      margin: 8px 0 12px;
+      break-inside: avoid;
+    }
+
+    .page-break {
+      break-before: page;
+    }
+  </style>
+</head>
+<body>
+  <div class="cover-banner">
+    <div class="cover-kicker">CampusBeam &bull; R&amp;D Architecture &amp; Engineering Report</div>
+    <h1>Air-Gapped QR Beam</h1>
+    <p class="cover-sub">
+      Optical screen-to-camera data transfer from Computer to Mobile Phone with <strong>zero Wi-Fi, zero router, zero Bluetooth, and zero internet connection</strong>.
+    </p>
+  </div>
+
+  <div class="meta-strip">
+    <div class="meta-card">
+      <div class="meta-label">Static QR Threshold</div>
+      <div class="meta-val">&le; 500 Bytes (UTF-8)</div>
+    </div>
+    <div class="meta-card">
+      <div class="meta-label">Stream Capacity</div>
+      <div class="meta-val">Up to 32 KB</div>
+    </div>
+    <div class="meta-card">
+      <div class="meta-label">Integrity Check</div>
+      <div class="meta-val">IEEE CRC-32</div>
+    </div>
+    <div class="meta-card">
+      <div class="meta-label">Offline Bundle</div>
+      <div class="meta-val">0 External CDNs</div>
+    </div>
+  </div>
+
+  <h2>1. Executive Overview</h2>
+  <p>
+    <strong>Air-Gapped QR Beam</strong> turns the computer monitor into a unidirectional optical transmitter and the mobile phone&rsquo;s camera into a receiver. Because data travels solely as light frames between screen and lens, it works in exam halls, labs, basements, or field sites where Wi-Fi, mobile data, and Bluetooth are unavailable or restricted.
+  </p>
+  <p>
+    Implemented in <code>public/beam-codec.js</code> and orchestrated by <code>public/app.js</code>, the protocol adapts automatically: short text (&le; 500 UTF-8 bytes) renders as a single standard QR code readable by any native camera app, while larger notes or binary files (&le; 32&nbsp;KB) are sliced into <code>CB1|...</code> packets and broadcast as a looping QR stream.
+  </p>
+
+  <!-- DIAGRAM 1: SYSTEM ARCHITECTURE -->
+  <div class="diagram-card">
+    <div class="diagram-title">Diagram 1 &mdash; End-to-End Optical Air-Gap Architecture</div>
+    <svg viewBox="0 0 920 385" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Air-Gapped QR Beam System Architecture Diagram">
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e3a8a"/>
+        </marker>
+        <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/>
+        </marker>
+        <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309"/>
+        </marker>
+      </defs>
+
+      <!-- Left Zone: Computer Sender -->
+      <rect x="8" y="8" width="380" height="369" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+      <rect x="8" y="8" width="380" height="30" rx="12" fill="#1e3a8a"/>
+      <rect x="8" y="24" width="380" height="14" fill="#1e3a8a"/>
+      <text x="198" y="28" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="700">SENDER &mdash; COMPUTER BROWSER (OFFLINE)</text>
+
+      <!-- Input -->
+      <rect x="24" y="52" width="160" height="48" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="104" y="72" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">1. Input Payload</text>
+      <text x="104" y="88" text-anchor="middle" fill="#475569" font-size="9.5">Text / Code OR File &le; 32 KB</text>
+
+      <!-- Encoder -->
+      <rect x="212" y="52" width="160" height="48" rx="8" fill="#ffffff" stroke="#3b82f6" stroke-width="1.5"/>
+      <text x="292" y="72" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">2. Byte Conversion</text>
+      <text x="292" y="88" text-anchor="middle" fill="#475569" font-size="9.5">TextEncoder / Uint8Array</text>
+      <line x1="184" y1="76" x2="210" y2="76" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+      <!-- Decision Diamond -->
+      <polygon points="198,118 292,150 198,182 104,150" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.5"/>
+      <text x="198" y="147" text-anchor="middle" fill="#1e3a8a" font-size="10" font-weight="700">Text &amp; &le; 500 B?</text>
+      <text x="198" y="160" text-anchor="middle" fill="#475569" font-size="8.5">encodePayloadFrames()</text>
+      <path d="M 292 100 L 292 110 L 198 110 L 198 116" fill="none" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+      <!-- Single Branch -->
+      <rect x="24" y="200" width="150" height="54" rx="8" fill="#ecfdf5" stroke="#16a34a" stroke-width="1.5"/>
+      <text x="99" y="219" text-anchor="middle" fill="#14532d" font-size="10.5" font-weight="700">YES: Single QR Mode</text>
+      <text x="99" y="234" text-anchor="middle" fill="#166534" font-size="9">Raw UTF-8 text frame</text>
+      <text x="99" y="247" text-anchor="middle" fill="#166534" font-size="8.5">(Any camera app reads)</text>
+      <path d="M 104 150 L 99 150 L 99 198" fill="none" stroke="#15803d" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+
+      <!-- Stream Branch -->
+      <rect x="196" y="200" width="176" height="62" rx="8" fill="#fffbeb" stroke="#d97706" stroke-width="1.5"/>
+      <text x="284" y="218" text-anchor="middle" fill="#78350f" font-size="10.5" font-weight="700">NO: CB1 Stream Mode</text>
+      <text x="284" y="233" text-anchor="middle" fill="#92400e" font-size="9">crc32() + slice(180/320/520B)</text>
+      <text x="284" y="246" text-anchor="middle" fill="#92400e" font-size="9">Base64 + Frame 0 Meta JSON</text>
+      <text x="284" y="258" text-anchor="middle" fill="#92400e" font-size="8.5">Loop scheduler (2&ndash;12 FPS)</text>
+      <path d="M 292 150 L 296 150 L 296 198" fill="none" stroke="#b45309" stroke-width="1.6" marker-end="url(#arrow-amber)"/>
+
+      <!-- QR Generator -->
+      <rect x="34" y="294" width="328" height="68" rx="8" fill="#ffffff" stroke="#0f172a" stroke-width="1.6"/>
+      <text x="198" y="314" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">3. Offline QR Matrix Renderer</text>
+      <text x="198" y="330" text-anchor="middle" fill="#334155" font-size="9.5">qrcode.js + qrcode_UTF8.js (ECC &apos;M&apos; fallback &apos;L&apos;)</text>
+      <text x="198" y="346" text-anchor="middle" fill="#475569" font-size="9">&lt;canvas&gt; with #FFFFFF 3-module quiet zone + #000000 blocks</text>
+      <line x1="99" y1="254" x2="99" y2="292" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+      <line x1="284" y1="262" x2="284" y2="292" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+      <!-- Center Air Gap -->
+      <line x1="460" y1="16" x2="460" y2="372" stroke="#dc2626" stroke-width="2" stroke-dasharray="6 5"/>
+      <rect x="404" y="30" width="112" height="44" rx="8" fill="#fef2f2" stroke="#dc2626" stroke-width="1.3"/>
+      <text x="460" y="48" text-anchor="middle" fill="#991b1b" font-size="10" font-weight="800">AIR-GAP CHANNEL</text>
+      <text x="460" y="63" text-anchor="middle" fill="#b91c1c" font-size="8.5">0 Wi-Fi &bull; 0 BT &bull; 0 Net</text>
+
+      <!-- Optical link arrow -->
+      <path d="M 362 328 C 430 328, 430 92, 544 92" fill="none" stroke="#1d4ed8" stroke-width="2.4" stroke-dasharray="4 3" marker-end="url(#arrow)"/>
+      <rect x="404" y="182" width="112" height="38" rx="6" fill="#eff6ff" stroke="#2563eb" stroke-width="1.2"/>
+      <text x="460" y="198" text-anchor="middle" fill="#1e40af" font-size="9.5" font-weight="700">Photons Only</text>
+      <text x="460" y="211" text-anchor="middle" fill="#3b82f6" font-size="8.5">Screen &rarr; Camera</text>
+
+      <!-- Right Zone: Phone Receiver -->
+      <rect x="532" y="8" width="380" height="369" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+      <rect x="532" y="8" width="380" height="30" rx="12" fill="#0f766e"/>
+      <rect x="532" y="24" width="380" height="14" fill="#0f766e"/>
+      <text x="722" y="28" text-anchor="middle" fill="#ffffff" font-size="12" font-weight="700">RECEIVER &mdash; MOBILE PHONE BROWSER</text>
+
+      <!-- Capture -->
+      <rect x="548" y="52" width="348" height="58" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+      <text x="722" y="71" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">4. Optical Frame Capture</text>
+      <text x="722" y="86" text-anchor="middle" fill="#334155" font-size="9.2">Primary: getUserMedia({ facingMode: &apos;environment&apos; }) + rAF</text>
+      <text x="722" y="100" text-anchor="middle" fill="#475569" font-size="8.8">Fallback: &lt;input type=&quot;file&quot; accept=&quot;image/*&quot; capture&gt;</text>
+
+      <!-- Decoder -->
+      <rect x="548" y="128" width="348" height="54" rx="8" fill="#ffffff" stroke="#0d9488" stroke-width="1.5"/>
+      <text x="722" y="147" text-anchor="middle" fill="#0f172a" font-size="11" font-weight="700">5. Dual Offline QR Decoder</text>
+      <text x="722" y="162" text-anchor="middle" fill="#334155" font-size="9.2">Fast Path: Native BarcodeDetector({ formats: [&apos;qr_code&apos;] })</text>
+      <text x="722" y="175" text-anchor="middle" fill="#475569" font-size="8.8">Fallback: Bundled jsQR(ImageData, width, height)</text>
+      <line x1="722" y1="110" x2="722" y2="126" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+      <!-- Assembler -->
+      <rect x="548" y="200" width="348" height="72" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="1.5"/>
+      <text x="722" y="219" text-anchor="middle" fill="#134e4a" font-size="11" font-weight="700">6. BeamAssembler.ingest()</text>
+      <text x="722" y="235" text-anchor="middle" fill="#115e59" font-size="9.2">parseFrame() &rarr; validates CB1 header, index, total, 8-hex CRC</text>
+      <text x="722" y="249" text-anchor="middle" fill="#115e59" font-size="9.2">Stores chunks in Map&lt;idx, Uint8Array&gt; (any arrival order)</text>
+      <text x="722" y="263" text-anchor="middle" fill="#115e59" font-size="9">Waits until chunks.size === total &amp;&amp; meta !== null</text>
+      <line x1="722" y1="182" x2="722" y2="198" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+      <!-- Output -->
+      <rect x="548" y="294" width="348" height="68" rx="8" fill="#ecfdf5" stroke="#16a34a" stroke-width="1.6"/>
+      <text x="722" y="314" text-anchor="middle" fill="#14532d" font-size="11" font-weight="700">7. CRC-32 Verification &amp; Output</text>
+      <text x="722" y="330" text-anchor="middle" fill="#166534" font-size="9.2">Combine bytes[0..N-1] &rarr; verify crc32(combined) === crc</text>
+      <text x="722" y="346" text-anchor="middle" fill="#166534" font-size="9">TextDecoder (Copy button) OR Blob URL (Download File)</text>
+      <line x1="722" y1="272" x2="722" y2="292" stroke="#15803d" stroke-width="1.6" marker-end="url(#arrow-green)"/>
+    </svg>
+    <p class="diagram-caption">
+      All QR generation and decoding run locally in browser memory using bundled vendor scripts (<code>qrcode.js</code>, <code>qrcode_UTF8.js</code>, <code>jsQR.js</code>) cached by <code>sw.js</code>.
+    </p>
+  </div>
+
+  <!-- DIAGRAM 2: CB1 PROTOCOL WIRE FORMAT -->
+  <div class="diagram-card">
+    <div class="diagram-title">Diagram 2 &mdash; <code>CB1</code> Multi-Frame Packet Wire Layout &amp; Sizing</div>
+    <svg viewBox="0 0 920 230" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CB1 Protocol Frame Format Diagram">
+      <!-- Frame 0 header -->
+      <text x="16" y="22" fill="#1e3a8a" font-size="11" font-weight="700">Frame 0 (Header + Metadata + Chunk 0):</text>
+
+      <rect x="16" y="32" width="66" height="44" rx="5" fill="#1e3a8a"/>
+      <text x="49" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">CB1</text>
+      <text x="49" y="67" text-anchor="middle" fill="#bfdbfe" font-size="8">Magic v1</text>
+
+      <rect x="86" y="32" width="78" height="44" rx="5" fill="#2563eb"/>
+      <text x="125" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">id (4 ch)</text>
+      <text x="125" y="67" text-anchor="middle" fill="#dbeafe" font-size="8">Session ID</text>
+
+      <rect x="168" y="32" width="62" height="44" rx="5" fill="#0284c7"/>
+      <text x="199" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">idx = 0</text>
+      <text x="199" y="67" text-anchor="middle" fill="#e0f2fe" font-size="8">0..N-1</text>
+
+      <rect x="234" y="32" width="66" height="44" rx="5" fill="#0284c7"/>
+      <text x="267" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">total</text>
+      <text x="267" y="67" text-anchor="middle" fill="#e0f2fe" font-size="8">Frame cnt</text>
+
+      <rect x="304" y="32" width="110" height="44" rx="5" fill="#0f766e"/>
+      <text x="359" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">crc (8 hex)</text>
+      <text x="359" y="67" text-anchor="middle" fill="#ccfbf1" font-size="8">Full-payload CRC32</text>
+
+      <rect x="418" y="32" width="220" height="44" rx="5" fill="#b45309"/>
+      <text x="528" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">metaB64 (Frame 0 only)</text>
+      <text x="528" y="67" text-anchor="middle" fill="#fef3c7" font-size="8">Base64({ k:&apos;t&apos;|&apos;f&apos;, n, m, s })</text>
+
+      <rect x="642" y="32" width="262" height="44" rx="5" fill="#334155"/>
+      <text x="773" y="52" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">dataB64 (Chunk 0)</text>
+      <text x="773" y="67" text-anchor="middle" fill="#e2e8f0" font-size="8">Base64(bytes[0 .. chunkSize])</text>
+
+      <!-- Pipe labels -->
+      <text x="84" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+      <text x="166" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+      <text x="232" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+      <text x="302" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+      <text x="416" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+      <text x="640" y="89" text-anchor="middle" fill="#64748b" font-size="9" font-weight="700">|</text>
+
+      <!-- Subsequent Frames -->
+      <text x="16" y="116" fill="#0f172a" font-size="11" font-weight="700">Frames 1 .. N&minus;1 (Empty metadata slot keeps QR density compact):</text>
+
+      <rect x="16" y="126" width="66" height="40" rx="5" fill="#1e3a8a"/>
+      <text x="49" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">CB1</text>
+
+      <rect x="86" y="126" width="78" height="40" rx="5" fill="#2563eb"/>
+      <text x="125" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">same id</text>
+
+      <rect x="168" y="126" width="62" height="40" rx="5" fill="#0284c7"/>
+      <text x="199" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">idx = i</text>
+
+      <rect x="234" y="126" width="66" height="40" rx="5" fill="#0284c7"/>
+      <text x="267" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">total</text>
+
+      <rect x="304" y="126" width="110" height="40" rx="5" fill="#0f766e"/>
+      <text x="359" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">same crc</text>
+
+      <rect x="418" y="126" width="74" height="40" rx="5" fill="#e2e8f0" stroke="#94a3b8" stroke-dasharray="4 2"/>
+      <text x="455" y="150" text-anchor="middle" fill="#475569" font-size="9.5" font-weight="700">(empty)</text>
+
+      <rect x="496" y="126" width="408" height="40" rx="5" fill="#334155"/>
+      <text x="700" y="150" text-anchor="middle" fill="#ffffff" font-size="10.5" font-weight="700">dataB64 (Chunk i = bytes[i*chunkSize .. (i+1)*chunkSize])</text>
+
+      <!-- Sizing callout bar -->
+      <rect x="16" y="182" width="888" height="38" rx="6" fill="#f1f5f9" stroke="#cbd5e1"/>
+      <text x="30" y="200" fill="#0f172a" font-size="9.5" font-weight="700">Preset Framing Math:</text>
+      <text x="155" y="200" fill="#334155" font-size="9.2">Easy Scan (180 B raw &rarr; ~270 chars/QR) &bull; Balanced (320 B raw &rarr; ~460 chars/QR) &bull; Fast (520 B raw &rarr; ~725 chars/QR)</text>
+      <text x="30" y="213" fill="#475569" font-size="8.6">Example: A 10 KB essay at Balanced (320 B) &amp; 5 FPS produces 32 frames &rarr; full loop completes in ~6.4 seconds.</text>
+    </svg>
+  </div>
+
+  <div class="page-break"></div>
+
+  <!-- DIAGRAM 3: SEQUENCE & MID-STREAM JOIN FLOW -->
+  <div class="diagram-card">
+    <div class="diagram-title">Diagram 3 &mdash; Runtime Sequence Flow (Including Mid-Stream Join &amp; Verification)</div>
+    <svg viewBox="0 0 920 340" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Sequence Diagram of Mid-Stream QR Capture and Reassembly">
+      <defs>
+        <marker id="seq-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#1e3a8a"/>
+        </marker>
+        <marker id="seq-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M 0 1 L 10 5 L 0 9 z" fill="#15803d"/>
+        </marker>
+      </defs>
+
+      <!-- Actors -->
+      <rect x="40" y="10" width="170" height="34" rx="7" fill="#1e3a8a"/>
+      <text x="125" y="31" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">Student (Computer)</text>
+      <line x1="125" y1="44" x2="125" y2="325" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <rect x="275" y="10" width="180" height="34" rx="7" fill="#2563eb"/>
+      <text x="365" y="31" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">QR Loop &amp; Canvas</text>
+      <line x1="365" y1="44" x2="365" y2="325" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <rect x="515" y="10" width="170" height="34" rx="7" fill="#0f766e"/>
+      <text x="600" y="31" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">Phone Camera + Decoder</text>
+      <line x1="600" y1="44" x2="600" y2="325" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <rect x="740" y="10" width="150" height="34" rx="7" fill="#15803d"/>
+      <text x="815" y="31" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="700">BeamAssembler</text>
+      <line x1="815" y1="44" x2="815" y2="325" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4 4"/>
+
+      <!-- Step 1 -->
+      <line x1="125" y1="72" x2="363" y2="72" stroke="#1e3a8a" stroke-width="1.6" marker-end="url(#seq-arrow)"/>
+      <text x="245" y="66" text-anchor="middle" fill="#0f172a" font-size="9.2" font-weight="600">1. Paste text or pick file (&le; 32 KB)</text>
+
+      <!-- Step 2 -->
+      <rect x="285" y="84" width="160" height="24" rx="4" fill="#eff6ff" stroke="#3b82f6"/>
+      <text x="365" y="100" text-anchor="middle" fill="#1e3a8a" font-size="8.8" font-weight="700">encodePayloadFrames() &rarr; [0..2]</text>
+
+      <!-- Step 3: Loop -->
+      <rect x="278" y="118" width="390" height="114" rx="8" fill="#f8fafc" stroke="#cbd5e1" stroke-dasharray="5 3"/>
+      <text x="288" y="133" fill="#475569" font-size="8.5" font-weight="700">OPTICAL BROADCAST LOOP (5 FPS = 200ms/frame)</text>
+
+      <line x1="365" y1="150" x2="598" y2="150" stroke="#1e3a8a" stroke-width="1.5" marker-end="url(#seq-arrow)"/>
+      <text x="482" y="144" text-anchor="middle" fill="#0f172a" font-size="9">Display Frame 1 (mid-stream join)</text>
+      <line x1="600" y1="154" x2="813" y2="154" stroke="#1e3a8a" stroke-width="1.5" marker-end="url(#seq-arrow)"/>
+      <text x="707" y="148" text-anchor="middle" fill="#0f172a" font-size="8.5">ingest(idx=1) &rarr; [1/3]</text>
+
+      <line x1="365" y1="182" x2="598" y2="182" stroke="#1e3a8a" stroke-width="1.5" marker-end="url(#seq-arrow)"/>
+      <text x="482" y="176" text-anchor="middle" fill="#0f172a" font-size="9">Display Frame 2</text>
+      <line x1="600" y1="186" x2="813" y2="186" stroke="#1e3a8a" stroke-width="1.5" marker-end="url(#seq-arrow)"/>
+      <text x="707" y="180" text-anchor="middle" fill="#0f172a" font-size="8.5">ingest(idx=2) &rarr; [2/3]</text>
+
+      <line x1="365" y1="214" x2="598" y2="214" stroke="#1e3a8a" stroke-width="1.5" marker-end="url(#seq-arrow)"/>
+      <text x="482" y="208" text-anchor="middle" fill="#0f172a" font-size="9">Wrap to Frame 0 (includes metaB64)</text>
+      <line x1="600" y1="218" x2="813" y2="218" stroke="#15803d" stroke-width="1.6" marker-end="url(#seq-green)"/>
+      <text x="707" y="212" text-anchor="middle" fill="#15803d" font-size="8.5" font-weight="700">ingest(idx=0) &rarr; [3/3 + meta]</text>
+
+      <!-- Step 4: Verify -->
+      <rect x="742" y="244" width="146" height="32" rx="5" fill="#ecfdf5" stroke="#16a34a"/>
+      <text x="815" y="258" text-anchor="middle" fill="#14532d" font-size="8.8" font-weight="700">Concat chunks [0,1,2]</text>
+      <text x="815" y="270" text-anchor="middle" fill="#166534" font-size="8.4">crc32(bytes) === crc</text>
+
+      <!-- Step 5: Stop & Output -->
+      <line x1="815" y1="294" x2="602" y2="294" stroke="#15803d" stroke-width="1.6" marker-end="url(#seq-green)"/>
+      <text x="708" y="288" text-anchor="middle" fill="#14532d" font-size="9" font-weight="700">status: &apos;complete&apos; &rarr; stopCamera()</text>
+
+      <rect x="520" y="302" width="160" height="22" rx="4" fill="#dcfce7" stroke="#16a34a"/>
+      <text x="600" y="317" text-anchor="middle" fill="#14532d" font-size="9" font-weight="700">Copy Text / Download File</text>
+    </svg>
+    <p class="diagram-caption">
+      Because chunks are indexed and stored in a <code>Map</code>, the phone can start scanning at any frame; the receiver simply waits for one full loop until every index and Frame 0&rsquo;s metadata arrive.
+    </p>
+  </div>
+
+  <h2>2. Detailed Step-by-Step Workflow</h2>
+  <div class="two-col">
+    <div class="box">
+      <h3>Computer (Sender) Workflow</h3>
+      <ol>
+        <li>Open CampusBeam (works from cached PWA, local <code>server.js</code>, or static offline page) and select <strong>Air-Gapped QR Beam</strong>.</li>
+        <li>Choose <strong>Text / Notes / Link</strong> or <strong>Small File (&le; 32&nbsp;KB)</strong>.</li>
+        <li><code>encodePayloadFrames()</code> runs:
+          <ul>
+            <li><strong>&le; 500 B UTF-8 text:</strong> Generates 1 standard QR code.</li>
+            <li><strong>&gt; 500 B or binary file:</strong> Computes <code>crc32()</code>, slices into chunks, encodes Base64, and wraps each frame as <code>CB1|...</code>.</li>
+          </ul>
+        </li>
+        <li><code>drawQrToCanvas()</code> renders the matrix onto a <code>#FFFFFF</code> padded quiet zone (trying ECC <code>M</code>, falling back to <code>L</code> if dense).</li>
+        <li>For streams, <code>restartBeamLoop()</code> advances frames at 2&ndash;12 FPS (default 5 FPS); students can pause, step Prev/Next, or open the enlarged <code>&lt;dialog&gt;</code> view.</li>
+      </ol>
+    </div>
+    <div class="box">
+      <h3>Mobile Phone (Receiver) Workflow</h3>
+      <ol>
+        <li>On the phone, open the <strong>Air-Gapped QR Beam</strong> tab (cached offline via <code>sw.js</code>) and tap <strong>Start Live Camera</strong>.</li>
+        <li>Each <code>requestAnimationFrame</code> grabs a video frame onto a hidden <code>&lt;canvas&gt;</code> and runs <code>BarcodeDetector</code> (hardware/OS-accelerated) or bundled <code>jsQR</code>.</li>
+        <li>Decoded text passes to <code>BeamAssembler.ingest()</code>:
+          <ul>
+            <li>Plain QR text resolves immediately.</li>
+            <li><code>CB1</code> frames update the live chunk progress bar and numbered cell grid.</li>
+            <li>If the sender switches payloads (<code>id</code> changes), the assembler resets automatically.</li>
+          </ul>
+        </li>
+        <li>Once all chunks and Frame 0 metadata arrive, bytes are concatenated and checked against <code>crc</code>.</li>
+        <li>Camera stops automatically and displays Copy Text or a verified <code>Blob</code> Download button.</li>
+      </ol>
+    </div>
+  </div>
+
+  <h2>3. Needs &amp; Technical Requirements</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 22%;">Category</th>
+        <th style="width: 38%;">Requirement</th>
+        <th style="width: 40%;">Why It Matters in CampusBeam</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Computer Hardware &amp; Browser</strong></td>
+        <td>Screen with decent contrast/brightness + modern browser supporting Canvas 2D, <code>TextEncoder</code>, <code>Uint8Array</code>.</td>
+        <td>High contrast prevents glare washout; <code>#FFFFFF</code> quiet zone is forced even when the UI is in dark mode.</td>
+      </tr>
+      <tr>
+        <td><strong>Mobile Phone Hardware</strong></td>
+        <td>Rear camera with autofocus (~20&ndash;40 cm working distance) + modern mobile browser (Android Chrome / iOS Safari).</td>
+        <td>Dense QR streams (520 B chunks) require sharp focus so <code>jsQR</code> / <code>BarcodeDetector</code> resolves individual modules.</td>
+      </tr>
+      <tr>
+        <td><strong>Offline Asset Availability</strong></td>
+        <td>Phone must have CampusBeam loaded or cached via Service Worker (<code>sw.js</code>) beforehand if scanning <code>CB1</code> multi-frame streams.</td>
+        <td>Single static QR codes (&le; 500 B) work with any stock phone camera app; multi-frame <code>CB1</code> reassembly requires the CampusBeam receiver page.</td>
+      </tr>
+      <tr>
+        <td><strong>Secure Context for Live Camera</strong></td>
+        <td><code>https://</code> origin or <code>localhost</code> for <code>navigator.mediaDevices.getUserMedia()</code>.</td>
+        <td>Browsers block live webcam streams on plain <code>http://192.168.x.x</code> LAN URLs; CampusBeam provides <em>Scan from Photo</em> (<code>capture=&quot;environment&quot;</code>) as an automatic fallback.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="box-warn">
+    <strong>Important Operational Note:</strong> For files larger than 32&nbsp;KB (lecture PDFs, slide decks, videos, ZIPs), QR optical throughput is physically too slow. Switch to CampusBeam&rsquo;s <strong>Local Wi-Fi / Hotspot Drop</strong> tab, which still uses <strong>0&nbsp;MB internet</strong> and <strong>no Bluetooth</strong> while transferring gigabytes at full Wi-Fi speed.
+  </div>
+
+  <h2>4. Pros, Cons &amp; R&amp;D Trade-Offs</h2>
+  <div class="two-col">
+    <div class="box box-pros">
+      <h3>Pros (Strengths)</h3>
+      <ul>
+        <li><strong>True Air-Gap Isolation:</strong> Zero Wi-Fi, zero hotspot, zero Bluetooth, zero cables, zero cloud servers.</li>
+        <li><strong>Zero Pairing Friction:</strong> Point camera and capture&mdash;no PINs, no OS Bluetooth discovery failures.</li>
+        <li><strong>One-to-Many Classroom Broadcast:</strong> Ten students can point their phones at one laptop or projector screen simultaneously.</li>
+        <li><strong>Mid-Stream Join &amp; Integrity:</strong> Numbered chunks + CRC-32 ensure silent bit-errors never corrupt code or files.</li>
+        <li><strong>100% Offline Dependencies:</strong> <code>qrcode.js</code>, <code>qrcode_UTF8.js</code>, and <code>jsQR.js</code> ship locally.</li>
+      </ul>
+    </div>
+    <div class="box box-cons">
+      <h3>Cons (Limitations)</h3>
+      <ul>
+        <li><strong>Low Bandwidth (~0.8&ndash;2.5 KB/s):</strong> Practical limit is ~32 KB (<code>MAX_BEAM_BYTES</code>); unsuitable for media/large PDFs.</li>
+        <li><strong>One-Way Channel:</strong> Optical flow goes Computer &rarr; Phone only; no automatic ACK back to slow down or retransmit a single missed frame.</li>
+        <li><strong>Optical Sensitivity:</strong> Glare, low refresh rate, motion blur, or cracked lenses cause missed frames (forcing a second loop pass).</li>
+        <li><strong>HTTPS Context Rule:</strong> Live camera API requires HTTPS (e.g., cached PWA from HTTPS) rather than plain LAN HTTP.</li>
+        <li><strong>Base64 + Pipe Overhead:</strong> Base64 expands binary bytes by ~33%, increasing QR module density.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>5. Future R&amp;D Optimization Roadmap</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 24%;">Upgrade</th>
+        <th style="width: 38%;">Technical Mechanism</th>
+        <th style="width: 38%;">Expected Impact</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Built-in Deflate Compression</strong></td>
+        <td>Use browser-native <code>CompressionStream(&apos;deflate-raw&apos;)</code> before chunking text, code, JSON, and Markdown.</td>
+        <td>2&times;&ndash;4&times; faster transfer and up to ~100&nbsp;KB of source text within the same 32&nbsp;KB QR frame budget.</td>
+      </tr>
+      <tr>
+        <td><strong>Fountain (LT) Erasure Codes</strong></td>
+        <td>Replace fixed-index chunks with XOR-coded rateless droplets (Luby Transform).</td>
+        <td>Phone recovers payload from <em>any</em> <code>K + &epsilon;</code> scanned frames without waiting for one specific missed index.</td>
+      </tr>
+      <tr>
+        <td><strong>Binary Byte-Mode QR</strong></td>
+        <td>Pack raw binary header + bytes directly in QR 8-bit Byte mode instead of ASCII Base64 + <code>|</code> delimiters.</td>
+        <td>Eliminates ~33% Base64 inflation, lowering QR density so cameras lock faster from farther away.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h2>6. Throughput &amp; Codebase Engineering Reference</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>Chunk Preset</th>
+        <th>Raw Slice / Frame</th>
+        <th>Approx. QR String Length</th>
+        <th>Frames for 8 KB File</th>
+        <th>1-Loop Time @ 5 FPS</th>
+        <th>1-Loop Time @ 8 FPS</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Easy Scan</strong></td>
+        <td><code>180 B</code></td>
+        <td>~270 chars</td>
+        <td>46 frames</td>
+        <td>9.2 s</td>
+        <td>5.8 s</td>
+      </tr>
+      <tr>
+        <td><strong>Balanced (Default)</strong></td>
+        <td><code>320 B</code></td>
+        <td>~460 chars</td>
+        <td>26 frames</td>
+        <td>5.2 s</td>
+        <td>3.3 s</td>
+      </tr>
+      <tr>
+        <td><strong>Fast / Dense</strong></td>
+        <td><code>520 B</code></td>
+        <td>~725 chars</td>
+        <td>16 frames</td>
+        <td>3.2 s</td>
+        <td>2.0 s</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width: 30%;">File</th>
+        <th style="width: 34%;">Key Symbols / Exports</th>
+        <th style="width: 36%;">Role in Air-Gapped QR Beam</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>public/beam-codec.js</code></td>
+        <td><code>encodePayloadFrames</code>, <code>parseFrame</code>, <code>BeamAssembler</code>, <code>crc32</code></td>
+        <td>Framing, Base64 conversion, CRC-32 calculation, and out-of-order reassembly.</td>
+      </tr>
+      <tr>
+        <td><code>public/app.js</code></td>
+        <td><code>drawQrToCanvas</code>, <code>rebuildBeamFrames</code>, <code>scanVideoFrame</code>, <code>handleDecodedQrString</code></td>
+        <td>UI orchestration, FPS loop timer, <code>BarcodeDetector</code>/<code>jsQR</code> pipeline, and download/copy output.</td>
+      </tr>
+      <tr>
+        <td><code>public/vendor/</code></td>
+        <td><code>qrcode.js</code>, <code>qrcode_UTF8.js</code>, <code>jsQR.js</code></td>
+        <td>100% locally bundled offline QR encoder and decoder (zero CDN calls).</td>
+      </tr>
+      <tr>
+        <td><code>public/sw.js</code></td>
+        <td><code>APP_SHELL</code> cache handler</td>
+        <td>Pre-caches all HTML, CSS, JS, and vendor assets for offline phone usage.</td>
+      </tr>
+      <tr>
+        <td><code>test/verify.js</code></td>
+        <td><code>runTests()</code></td>
+        <td>Verifies reverse-order reassembly, 4 KB binary round-trip, and QR matrix encoding across all chunk presets.</td>
+      </tr>
+    </tbody>
+  </table>
+</body>
+</html>

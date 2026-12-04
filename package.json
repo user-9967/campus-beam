@@ -1,0 +1,12 @@
+{
+  "name": "campus-beam",
+  "version": "1.0.0",
+  "description": "Offline computer-to-phone data sharing for students without Bluetooth or internet connection.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/optimize.js",
+    "test": "node test/verify.js"
+  },
+  "license": "MIT"
+}

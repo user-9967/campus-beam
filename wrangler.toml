@@ -1,0 +1,7 @@
+name = "campus-beam"
+pages_build_output_dir = "public"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "SIGNAL_KV"
+id = "0fd1070784854ac38f5a432e349dbb3b"

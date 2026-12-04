@@ -1,0 +1,14 @@
+# Dependencies & tool state
+node_modules/
+.wrangler/
+
+# Ephemeral shared transfer files & OS clutter
+shared-files/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Environment & local secrets
+.env
+.env.*
+*.log

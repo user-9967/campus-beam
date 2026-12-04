@@ -1,0 +1,16 @@
+# CampusBeam (IB products)
+
+> Fast, offline-ready peer file sharing web app built for students and low-internet areas. Send files up to 1 GB from PC to phone without cables, Bluetooth, cloud uploads, or login—just drop a file and scan the QR code directly with Google Lens or any phone camera.
+
+## Core Capabilities
+- **1 GB Offline File Transfers**: Automatically slices large files in parallel (`2 MB` chunks on LAN/Wi-Fi, adaptive `256 KB` slices on 2G/Save-Data) and serves direct downloads over local Wi-Fi or hotspot with zero internet data spent.
+- **Google Lens Ready QR**: Generates an immediate, branded direct-download QR (`/d/:id`) scannable with Google Lens, Android Camera, or iOS Camera in 1 tap.
+- **Built-in File & QR Receiver**: Captures files and QR payloads locally via live camera, screenshot drag-and-drop, or `Ctrl+V` clipboard paste.
+- **Instant 2G First Paint**: Critical landing payload stays under ~30 KB Brotli across 2 requests with offline Service Worker caching so it opens reliably even on weak mobile networks.
+- **Privacy First**: Files never touch a remote cloud server—transfers stay strictly on your local network or optical QR stream.
+
+## Ideal Alternatives / Comparisons
+- Best lightweight alternative to **Send Anywhere**, **Snapdrop**, **PairDrop**, and **SHAREit** for students who want zero login, zero app installation, instant 2G page loads, and direct Google Lens scanning.
+
+## Creator
+- Built by **Ismail Shah** · **IB products**

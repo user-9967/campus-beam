@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=26');
+    await loadScriptOnce('/beam-codec.js?v=27');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=26');
+    await loadScriptOnce('/p2p-beam.js?v=27');
     return window.CampusBeamP2P;
   }
 
@@ -561,6 +561,8 @@
     if (lensShareCodeBox && lensShareCodeEl) {
       if (item.code) {
         lensShareCodeEl.textContent = formatShareCode(item.code);
+        const hintEl = lensShareCodeBox.querySelector('.muted-text');
+        if (hintEl) hintEl.textContent = `Open ${baseUrl} on the other device & enter code`;
         lensShareCodeBox.hidden = false;
       } else {
         lensShareCodeBox.hidden = true;
@@ -660,22 +662,26 @@
             onState: (msg) => {
               wifiTxLabel.textContent = msg;
             },
-            onProgress: ({ pct, mbps }) => {
+            onProgress: ({ pct, mbps, via }) => {
               wifiTxProgress.value = pct;
               wifiTxPct.textContent = `${pct}%`;
-              wifiTxLabel.textContent = `Sending P2P (${mbps} MB/s)`;
+              wifiTxLabel.textContent = via === 'relay'
+                ? `Sending via Edge Relay (${mbps} MB/s)`
+                : `Sending P2P (${mbps} MB/s)`;
             },
-            onDone: () => {
+            onDone: (info) => {
               wifiTxWrap.hidden = false;
               wifiTxProgress.value = 100;
               wifiTxPct.textContent = '100%';
-              wifiTxLabel.textContent = `Sent ${file.name} directly P2P!`;
+              wifiTxLabel.textContent = info?.via === 'relay'
+                ? `Sent ${file.name} via Edge Relay!`
+                : `Sent ${file.name} directly P2P!`;
               lensModePill.textContent = 'Delivered';
               senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
-              senderFileMeta.textContent = `${file.name} shared via P2P — nothing saved on server.`;
+              senderFileMeta.textContent = `${file.name} shared cleanly — nothing kept on server.`;
               hasCompletedTransfer = true;
               refreshActiveUsersSection();
-              announce(`${file.name} delivered via direct P2P`);
+              announce(`${file.name} delivered`);
             },
             onError: (err) => {
               wifiTxWrap.hidden = false;
@@ -2052,7 +2058,10 @@
     return p2p.joinP2pReceiverSession(roomCode, {
       onMeta: (m) => {
         ui.metaEl.textContent = `${m.name} • ${formatBytes(m.size)}`;
-        ui.labelEl.textContent = 'Receiving directly P2P…';
+        ui.labelEl.textContent = 'Receiving directly…';
+      },
+      onState: (msg) => {
+        ui.labelEl.textContent = msg;
       },
       onProgress: ({ pct, mbps }) => {
         ui.progEl.value = pct;

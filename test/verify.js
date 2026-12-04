@@ -330,6 +330,28 @@ async function runTests() {
     assert.equal(sigOfferGet.status, 200);
     assert.equal((await sigOfferGet.json()).type, 'offer');
 
+    // Verify ephemeral relay fallback endpoints (/api/relay): chunk delivered then forgotten immediately
+    const relayInit = await fetch(`${baseUrl}/api/relay?room=${sigRoom}&action=init`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'relay-test.bin', mime: 'application/octet-stream', size: 11, total: 1 }),
+    });
+    assert.equal(relayInit.status, 200);
+    const relayChunkPost = await fetch(`${baseUrl}/api/relay?room=${sigRoom}&chunk=0`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: Buffer.from('hello-relay'),
+    });
+    assert.equal(relayChunkPost.status, 200);
+    const relayMeta = await fetch(`${baseUrl}/api/relay?room=${sigRoom}&action=meta`);
+    assert.equal(relayMeta.status, 200);
+    assert.equal((await relayMeta.json()).name, 'relay-test.bin');
+    const relayChunkGet = await fetch(`${baseUrl}/api/relay?room=${sigRoom}&chunk=0`);
+    assert.equal(relayChunkGet.status, 200);
+    assert.equal(Buffer.from(await relayChunkGet.arrayBuffer()).toString('utf8'), 'hello-relay');
+    const relayChunkGone = await fetch(`${baseUrl}/api/relay?room=${sigRoom}&chunk=0`);
+    assert.equal(relayChunkGone.status, 404);
+
     // Verify ETag 304 Not Modified + Brotli-11 compression + bundled /api/info items
     const infoCheck = await fetch(`${baseUrl}/api/info`);
     assert.equal(infoCheck.status, 200);
@@ -337,7 +359,7 @@ async function runTests() {
     assert.ok(Array.isArray(infoPayload.items));
     assert.ok(infoPayload.items.some((entry) => entry.id === item.id));
 
-    const landingUrls = ['/', '/app.js?v=26', '/beam-codec.js?v=26', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
+    const landingUrls = ['/', '/app.js?v=27', '/beam-codec.js?v=27', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
     let totalCompressedBytes = 0;
     for (const u of landingUrls) {
       const r = await fetch(`${baseUrl}${u}`, { headers: { 'Accept-Encoding': 'gzip, br' } });

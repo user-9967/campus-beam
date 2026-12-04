@@ -203,6 +203,8 @@ function createAppServer(options = {}) {
   const lensReceivers = new Map();
   /** @type {Map<string, { raw: string, expiresAt: number }>} */
   const signalRooms = new Map();
+  /** @type {Map<string, { meta: object|null, chunks: Map<number, Buffer>, expiresAt: number }>} */
+  const relayRooms = new Map();
   /** @type {Map<string, NodeJS.Timeout>} */
   const forgetTimers = new Map();
   let totalBeams = 0;
@@ -513,7 +515,7 @@ function createAppServer(options = {}) {
       }
       const room = String(reqUrl.searchParams.get('room') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
       const role = reqUrl.searchParams.get('role');
-      const allowedRoles = new Set(['offer', 'answer', 'cand-s', 'cand-r']);
+      const allowedRoles = new Set(['offer', 'answer', 'cand-s', 'cand-r', 'relay']);
       if (!room || !allowedRoles.has(role)) {
         return sendJson(res, 400, { error: 'Valid room and signaling role required.' });
       }
@@ -545,6 +547,82 @@ function createAppServer(options = {}) {
           'Cache-Control': 'no-store',
         });
         return res.end(entry.raw);
+      }
+      return sendJson(res, 405, { error: 'Method Not Allowed' });
+    }
+
+    // 2d. Ephemeral Relay Fallback (mirrors Cloudflare Pages functions/api/relay.js)
+    if (pathname === '/api/relay') {
+      const room = String(reqUrl.searchParams.get('room') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+      if (!room) return sendJson(res, 400, { error: 'Valid room is required.' });
+      const action = reqUrl.searchParams.get('action') || '';
+      const chunkParam = reqUrl.searchParams.get('chunk');
+      const now = Date.now();
+      for (const [k, v] of relayRooms.entries()) {
+        if (v.expiresAt <= now) relayRooms.delete(k);
+      }
+
+      if (req.method === 'DELETE') {
+        relayRooms.delete(room);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (req.method === 'POST' && action === 'init') {
+        try {
+          const body = await readJsonBody(req, 16 * 1024);
+          const size = Number(body.size || 0);
+          const total = Number(body.total || 0);
+          if (!Number.isFinite(size) || size <= 0 || size > 50 * 1024 * 1024) {
+            return sendJson(res, 413, { error: 'Relay fallback supports files up to 50 MB.' });
+          }
+          if (!Number.isInteger(total) || total < 1 || total > 200) {
+            return sendJson(res, 400, { error: 'Invalid relay slice count.' });
+          }
+          relayRooms.set(room, {
+            meta: {
+              name: String(body.name || 'shared-file').slice(0, 180),
+              mime: String(body.mime || 'application/octet-stream').slice(0, 100),
+              size,
+              total,
+            },
+            chunks: new Map(),
+            expiresAt: now + 180 * 1000,
+          });
+          return sendJson(res, 200, { ok: true, maxBytes: 50 * 1024 * 1024 });
+        } catch (err) {
+          return sendJson(res, 400, { error: err.message });
+        }
+      }
+      if (req.method === 'POST' && chunkParam !== null) {
+        const idx = Number.parseInt(chunkParam, 10);
+        const entry = relayRooms.get(room);
+        if (!entry || !Number.isInteger(idx) || idx < 0 || idx > 200) {
+          return sendJson(res, 400, { error: 'Invalid relay chunk request.' });
+        }
+        try {
+          const buf = await readRawBody(req, 700 * 1024);
+          entry.chunks.set(idx, buf);
+          return sendJson(res, 200, { ok: true, idx });
+        } catch (err) {
+          return sendJson(res, 413, { error: err.message });
+        }
+      }
+      if (req.method === 'GET' && action === 'meta') {
+        const entry = relayRooms.get(room);
+        if (!entry || !entry.meta) return sendJson(res, 404, { waiting: true });
+        return sendJson(res, 200, entry.meta);
+      }
+      if (req.method === 'GET' && chunkParam !== null) {
+        const idx = Number.parseInt(chunkParam, 10);
+        const entry = relayRooms.get(room);
+        const buf = entry?.chunks?.get(idx);
+        if (!buf) return sendJson(res, 404, { waiting: true });
+        entry.chunks.delete(idx);
+        res.writeHead(200, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': buf.length,
+          'Cache-Control': 'no-store',
+        });
+        return res.end(buf);
       }
       return sendJson(res, 405, { error: 'Method Not Allowed' });
     }

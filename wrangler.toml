@@ -5,3 +5,8 @@ compatibility_date = "2025-01-01"
 [[kv_namespaces]]
 binding = "SIGNAL_KV"
 id = "0fd1070784854ac38f5a432e349dbb3b"
+
+[[d1_databases]]
+binding = "SIGNAL_DB"
+database_name = "campus-beam-signal"
+database_id = "bb7f5340-cde0-4a61-9d44-a84923946115"

@@ -1,8 +1,8 @@
-const CACHE_NAME = 'campus-beam-v28';
+const CACHE_NAME = 'campus-beam-v29';
 const PRECACHE_ASSETS = [
   '/',
-  '/app.js?v=26',
-  '/beam-codec.js?v=26',
+  '/app.js?v=27',
+  '/beam-codec.js?v=27',
   '/icon.svg',
   '/manifest.webmanifest',
   '/vendor/qrcode.js',

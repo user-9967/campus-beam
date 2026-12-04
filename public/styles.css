@@ -1805,7 +1805,17 @@ button,
     width: 100%;
   }
 
-  .code-recv-row > button,
+  .code-recv-row > input {
+    min-inline-size: 0;
+    flex: 1 1 120px;
+  }
+
+  .code-recv-row > button {
+    flex: 0 0 auto;
+    min-block-size: 46px;
+    white-space: nowrap;
+  }
+
   .scanner-actions > button {
     flex: 1 1 0;
     min-block-size: 46px;

@@ -33,8 +33,9 @@ export async function onRequest(context) {
 
   const room = cleanId(url.searchParams.get('room'));
   const role = url.searchParams.get('role');
-  if (!room || (role !== 'offer' && role !== 'answer')) {
-    return jsonRes({ error: 'Valid room and role (offer|answer) required.' }, 400);
+  const allowedRoles = new Set(['offer', 'answer', 'cand-s', 'cand-r']);
+  if (!room || !allowedRoles.has(role)) {
+    return jsonRes({ error: 'Valid room and signaling role required.' }, 400);
   }
 
   const key = `sig:${room}:${role}`;

@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=23');
+    await loadScriptOnce('/beam-codec.js?v=24');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=23');
+    await loadScriptOnce('/p2p-beam.js?v=24');
     return window.CampusBeamP2P;
   }
 
@@ -647,18 +647,34 @@
               wifiTxLabel.textContent = `Sending P2P (${mbps} MB/s)`;
             },
             onDone: () => {
-              wifiTxWrap.hidden = true;
+              wifiTxWrap.hidden = false;
+              wifiTxProgress.value = 100;
+              wifiTxPct.textContent = '100%';
+              wifiTxLabel.textContent = `Sent ${file.name} directly P2P!`;
+              lensModePill.textContent = 'Delivered';
+              senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
+              senderFileMeta.textContent = `${file.name} shared via P2P — nothing saved on server.`;
               hasCompletedTransfer = true;
               refreshActiveUsersSection();
               announce(`${file.name} delivered via direct P2P`);
             },
             onError: (err) => {
+              wifiTxWrap.hidden = false;
               wifiTxLabel.textContent = err.message || 'P2P transfer failed.';
             },
           });
           return;
-        } catch {
-          // Fall through seamlessly to air-gapped QR stream if WebRTC is blocked
+        } catch (err) {
+          if (file.size > 16 * 1024) {
+            wifiTxWrap.hidden = false;
+            wifiTxProgress.value = 0;
+            wifiTxPct.textContent = '!';
+            wifiTxLabel.textContent = err?.message || 'Could not start Live P2P transfer.';
+            senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
+            senderFileMeta.textContent = 'Live P2P unavailable on this network — retry or run local Wi-Fi server.';
+            return;
+          }
+          // Fall through seamlessly to air-gapped QR stream for tiny payloads or offline mode
         }
       }
 
@@ -1961,13 +1977,22 @@
           progEl.value = 100;
           pctEl.textContent = '100%';
           labelEl.textContent = `Received ${name}`;
+          const pill = document.getElementById('p2p-recv-pill');
+          if (pill) pill.textContent = 'Ready';
           saveEl.href = url;
           saveEl.download = name;
+          saveEl.textContent = `Save ${name}`;
           saveEl.hidden = false;
-          saveEl.click();
+          try {
+            saveEl.click();
+          } catch {}
           hasCompletedTransfer = true;
           refreshActiveUsersSection();
           announce(`${name} received cleanly`);
+        },
+        onError: (err) => {
+          metaEl.textContent = err?.message || 'P2P connection interrupted.';
+          labelEl.textContent = 'Transfer failed';
         },
       });
     } catch (err) {

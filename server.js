@@ -181,7 +181,7 @@ function detectDeviceFromUA(ua = '') {
 
 function createAppServer(options = {}) {
   const storageDir = options.storageDir || STORAGE_DIR;
-  const forgetDelayMs = Number.isFinite(options.forgetDelayMs) ? options.forgetDelayMs : 4000;
+  const forgetDelayMs = Number.isFinite(options.forgetDelayMs) ? options.forgetDelayMs : 30000;
   const maxIdleMs = Number.isFinite(options.maxIdleMs) ? options.maxIdleMs : 10 * 60 * 1000;
   fs.mkdirSync(storageDir, { recursive: true });
   // Never keep stale leftovers from previous sessions on disk
@@ -224,7 +224,9 @@ function createAppServer(options = {}) {
   }
 
   function scheduleForgetItem(item, delay = forgetDelayMs) {
-    if (!item || forgetTimers.has(item.id)) return;
+    if (!item) return;
+    const prev = forgetTimers.get(item.id);
+    if (prev) clearTimeout(prev);
     const timer = setTimeout(() => {
       forgetTimers.delete(item.id);
       removeSharedItem(item.id);
@@ -389,7 +391,9 @@ function createAppServer(options = {}) {
       });
       const rs = fs.createReadStream(item.diskPath, { start, end, highWaterMark: 256 * 1024 });
       if (end >= stat.size - 1) {
-        rs.on('end', () => res.once('finish', () => scheduleForgetItem(item)));
+        rs.on('end', () => res.once('finish', () => {
+          if (!req.aborted && !res.destroyed) scheduleForgetItem(item);
+        }));
       }
       rs.pipe(res);
       return;
@@ -398,7 +402,9 @@ function createAppServer(options = {}) {
     res.writeHead(200, { ...baseHeaders, 'Content-Length': stat.size });
     if (req.method === 'HEAD') return res.end();
     const rs = fs.createReadStream(item.diskPath, { highWaterMark: 256 * 1024 });
-    rs.on('end', () => res.once('finish', () => scheduleForgetItem(item)));
+    rs.on('end', () => res.once('finish', () => {
+      if (!req.aborted && !res.destroyed) scheduleForgetItem(item);
+    }));
     rs.pipe(res);
   }
 
@@ -497,8 +503,9 @@ function createAppServer(options = {}) {
       }
       const room = String(reqUrl.searchParams.get('room') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
       const role = reqUrl.searchParams.get('role');
-      if (!room || (role !== 'offer' && role !== 'answer')) {
-        return sendJson(res, 400, { error: 'Valid room and role (offer|answer) required.' });
+      const allowedRoles = new Set(['offer', 'answer', 'cand-s', 'cand-r']);
+      if (!room || !allowedRoles.has(role)) {
+        return sendJson(res, 400, { error: 'Valid room and signaling role required.' });
       }
       const key = `${room}:${role}`;
       if (req.method === 'POST') {

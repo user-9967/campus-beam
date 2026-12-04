@@ -255,58 +255,15 @@ main,
   color: var(--muted);
 }
 
-/* Unified Seamless Control Dock */
+/* Unified Header Control Dock */
 .header-dock {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  padding: 0.24rem;
+  padding: 0.22rem;
   border-radius: 999px;
   background: var(--well);
   border: 1px solid var(--border);
   box-shadow: var(--soft-inset);
-}
-
-.status-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  font-size: 0.79rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--muted);
-  padding: 0.32rem 0.65rem 0.32rem 0.72rem;
-  border-radius: 999px;
-  white-space: nowrap;
-}
-
-.status-badge::before {
-  content: "";
-  width: 0.48rem;
-  height: 0.48rem;
-  border-radius: 50%;
-  background: var(--muted);
-  flex: none;
-  transition: background-color 0.2s ease, box-shadow 0.2s ease;
-}
-
-.status-badge[data-state="online"] {
-  color: var(--text);
-}
-
-.status-badge[data-state="online"]::before {
-  background: var(--success);
-}
-
-.status-badge[data-state="offline"]::before {
-  background: var(--accent);
-}
-
-.dock-divider {
-  inline-size: 1px;
-  block-size: 1.15rem;
-  background: var(--border);
-  flex: none;
 }
 
 .dock-toggle {
@@ -1739,4 +1696,127 @@ dialog::backdrop {
 .footer-arrow {
   color: var(--muted);
   font-size: 0.78rem;
+}
+
+button,
+.key-btn,
+[role="tab"] {
+  touch-action: manipulation;
+}
+
+@media (max-width: 600px) {
+  .header-inner,
+  main,
+  .site-footer {
+    width: min(1140px, 100% - 1.2rem);
+  }
+
+  .header-inner {
+    flex-wrap: nowrap;
+    padding-block: 0.62rem;
+  }
+
+  .brand-name {
+    font-size: 1.08rem;
+  }
+
+  .brand-sub {
+    font-size: 0.71rem;
+  }
+
+  main {
+    padding-block: 0.9rem 1.8rem;
+  }
+
+  .hero {
+    margin-block-end: 0.9rem;
+  }
+
+  .hero h1 {
+    font-size: clamp(1.32rem, 6.2vw, 1.7rem);
+  }
+
+  .hero-copy {
+    font-size: 0.88rem;
+  }
+
+  .tablist {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    inline-size: 100%;
+    margin-block-end: 0.9rem;
+  }
+
+  [role="tab"] {
+    justify-content: center;
+    padding: 0.55rem 0.6rem;
+    min-block-size: 44px;
+  }
+
+  .panel-surface {
+    padding-block-start: 0.35rem;
+    gap: 0.9rem;
+  }
+
+  .card {
+    padding: 1rem;
+    border-radius: 1.05rem;
+    gap: 0.85rem;
+  }
+
+  .dropzone-hero {
+    min-block-size: 175px;
+    padding: 1.25rem 0.85rem;
+  }
+
+  .qr-placeholder {
+    min-block-size: 110px;
+    padding: 0.9rem;
+  }
+
+  .split-right {
+    padding: 0.9rem;
+  }
+
+  .split-right > .card-header,
+  .decoder-card > .card-header {
+    padding-inline-end: 3.1rem;
+  }
+
+  .corner-flower {
+    inset-block-start: -22px;
+    inset-inline-end: -4px;
+    inline-size: 56px;
+    block-size: 74px;
+  }
+
+  input[type="text"],
+  input[type="password"],
+  input[type="number"],
+  select,
+  textarea {
+    font-size: 1rem;
+    min-block-size: 46px;
+  }
+
+  .code-recv-row,
+  .scanner-actions,
+  .action-row {
+    width: 100%;
+  }
+
+  .code-recv-row > button,
+  .scanner-actions > button {
+    flex: 1 1 0;
+    min-block-size: 46px;
+  }
+
+  .share-code-value {
+    font-size: 1.2rem;
+    letter-spacing: 0.11em;
+  }
+
+  .site-footer {
+    padding-bottom: calc(1.35rem + env(safe-area-inset-bottom, 0px));
+  }
 }

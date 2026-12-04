@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=27');
+    await loadScriptOnce('/beam-codec.js?v=28');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=27');
+    await loadScriptOnce('/p2p-beam.js?v=28');
     return window.CampusBeamP2P;
   }
 
@@ -639,9 +639,9 @@
             onReady: ({ roomId, shareUrl }) => {
               lensPlaceholder.hidden = true;
               lensActiveBody.hidden = false;
-              lensHeading.textContent = 'Live P2P QR';
+              lensHeading.textContent = 'Share QR';
               lensFileMeta.textContent = `${file.name} • ${formatBytes(file.size)}`;
-              lensModePill.textContent = 'Direct P2P';
+              lensModePill.textContent = 'Ready';
               lensModePill.classList.add('pill-success');
               lensQrCaption.textContent = 'Point Google Lens, or type the 6-digit code in Receiver on a PC without a camera.';
               if (lensShareCodeBox && lensShareCodeEl) {
@@ -1277,7 +1277,7 @@
   if (hasBarcodeDetector) {
     try {
       barcodeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
-      scannerEnginePill.textContent = 'BarcodeDetector + jsQR';
+      if (scannerEnginePill) scannerEnginePill.textContent = 'BarcodeDetector + jsQR';
     } catch {
       barcodeDetector = null;
     }
@@ -1951,9 +1951,11 @@
         activateEdgeP2pMode();
       } else {
         serverAvailable = true;
-        statusBadge.dataset.state = 'online';
-        statusBadge.textContent = 'Local Wi-Fi';
-        statusBadge.title = `Wi-Fi Ready on port :${info.port} (0 MB internet needed)`;
+        if (statusBadge) {
+          statusBadge.dataset.state = 'online';
+          statusBadge.textContent = 'Local Wi-Fi';
+          statusBadge.title = `Wi-Fi Ready on port :${info.port} (0 MB internet needed)`;
+        }
         wifiOfflineNote.hidden = true;
         preferredLanUrl = info.urls?.[0]?.url || window.location.origin;
 
@@ -2010,9 +2012,11 @@
   function activateEdgeP2pMode() {
     p2pAvailable = true;
     serverAvailable = false;
-    statusBadge.dataset.state = 'online';
-    statusBadge.textContent = 'Live P2P';
-    statusBadge.title = 'Edge WebRTC P2P mode active (0 MB server relay)';
+    if (statusBadge) {
+      statusBadge.dataset.state = 'online';
+      statusBadge.textContent = 'Online';
+      statusBadge.title = 'Edge WebRTC P2P mode active';
+    }
     wifiOfflineNote.hidden = true;
   }
 
@@ -2052,7 +2056,7 @@
     ui.pctEl.textContent = '0%';
     ui.metaEl.textContent = `Connecting to beam ${formatShareCode(roomCode)}…`;
     ui.labelEl.textContent = 'Waiting for sender…';
-    if (ui.pillEl) ui.pillEl.textContent = 'Live P2P';
+    if (ui.pillEl) ui.pillEl.textContent = 'Transfer';
 
     const p2p = await ensureP2pLoaded();
     return p2p.joinP2pReceiverSession(roomCode, {
@@ -2207,9 +2211,11 @@
 
   function markServerOffline() {
     serverAvailable = false;
-    statusBadge.dataset.state = 'offline';
-    statusBadge.textContent = 'Offline QR';
-    statusBadge.title = 'Air-gapped optical QR mode active';
+    if (statusBadge) {
+      statusBadge.dataset.state = 'offline';
+      statusBadge.textContent = 'Offline QR';
+      statusBadge.title = 'Air-gapped optical QR mode active';
+    }
     wifiOfflineNote.hidden = false;
   }
 

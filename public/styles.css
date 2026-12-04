@@ -1230,8 +1230,9 @@ dialog::backdrop {
 .share-code-actions,
 .code-recv-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.65rem;
 }
 
 .share-code-value {
@@ -1245,10 +1246,82 @@ dialog::backdrop {
   color: var(--text);
 }
 
-.code-recv-row input {
-  flex: 1 1 160px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+.code-otp-wrap {
+  position: relative;
+  flex: 1 1 250px;
+  min-inline-size: 0;
+}
+
+.code-otp-slots {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.code-otp-cell {
+  block-size: 50px;
+  display: grid;
+  place-items: center;
+  border-radius: 0.72rem;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  box-shadow: 0 2px 0 var(--ghost-bevel);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.38rem;
+  font-weight: 800;
+  color: var(--text);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.code-otp-cell.is-filled {
+  border-color: color-mix(in srgb, var(--text) 32%, var(--border));
+}
+
+.code-otp-wrap:focus-within .code-otp-cell.is-active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 2px 0 var(--accent-bevel);
+}
+
+.code-otp-wrap:focus-within .code-otp-cell.is-active:empty::after {
+  content: "";
+  inline-size: 2px;
+  block-size: 1.35rem;
+  border-radius: 2px;
+  background: var(--accent);
+  @media (prefers-reduced-motion: no-preference) {
+    animation: otp-blink 1s steps(1) infinite;
+  }
+}
+
+@keyframes otp-blink {
+  50% { opacity: 0; }
+}
+
+.code-otp-sep {
+  font-weight: 800;
+  color: var(--muted);
+  padding-inline: 0.08rem;
+  user-select: none;
+}
+
+.code-otp-native {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0.01;
+  z-index: 2;
+  cursor: text;
+  font-size: 1rem;
+  border: 0;
+  background: transparent;
+}
+
+#code-recv-btn {
+  flex: 0 0 auto;
+  min-block-size: 50px;
+  white-space: nowrap;
 }
 
 .minimalist-stack {
@@ -1799,21 +1872,29 @@ button,
     min-block-size: 46px;
   }
 
-  .code-recv-row,
+  .code-recv-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .code-otp-wrap {
+    flex: none;
+    inline-size: 100%;
+  }
+
+  .code-otp-cell {
+    block-size: 46px;
+    font-size: 1.25rem;
+  }
+
+  #code-recv-btn {
+    inline-size: 100%;
+    min-block-size: 46px;
+  }
+
   .scanner-actions,
   .action-row {
     width: 100%;
-  }
-
-  .code-recv-row > input {
-    min-inline-size: 0;
-    flex: 1 1 120px;
-  }
-
-  .code-recv-row > button {
-    flex: 0 0 auto;
-    min-block-size: 46px;
-    white-space: nowrap;
   }
 
   .scanner-actions > button {

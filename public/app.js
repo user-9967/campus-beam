@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=28');
+    await loadScriptOnce('/beam-codec.js?v=29');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=28');
+    await loadScriptOnce('/p2p-beam.js?v=29');
     return window.CampusBeamP2P;
   }
 
@@ -2128,7 +2128,36 @@
   // --- Camera-less Receiver: 6-Digit Share Code Lookup ---
   const codeRecvForm = document.getElementById('code-recv-form');
   const codeRecvInput = document.getElementById('code-recv-input');
+  const codeOtpCells = Array.from(document.querySelectorAll('#code-otp-wrap .code-otp-cell'));
   const codeRecvError = document.getElementById('code-recv-error');
+
+  function syncOtpSlots() {
+    if (!codeRecvInput) return;
+    const raw = codeRecvInput.value;
+    if (/^https?:\/\//i.test(raw) || /[?&]beam=/.test(raw)) {
+      const parsed = parseReceiveCodeInput(raw);
+      if (parsed.code) codeRecvInput.value = parsed.code;
+    } else {
+      const clean = raw.replace(/\D/g, '').slice(0, 6);
+      if (clean !== raw) codeRecvInput.value = clean;
+    }
+    const digits = codeRecvInput.value.replace(/\D/g, '').slice(0, 6);
+    const activeIdx = Math.min(digits.length, 5);
+    codeOtpCells.forEach((cell, idx) => {
+      const ch = digits[idx] || '';
+      cell.textContent = ch;
+      cell.classList.toggle('is-filled', Boolean(ch));
+      cell.classList.toggle('is-active', idx === activeIdx);
+    });
+  }
+
+  codeRecvInput?.addEventListener('input', () => {
+    if (codeRecvError) codeRecvError.hidden = true;
+    syncOtpSlots();
+  });
+  codeRecvInput?.addEventListener('focus', syncOtpSlots);
+  codeRecvInput?.addEventListener('blur', syncOtpSlots);
+  syncOtpSlots();
   const codeRecvUi = {
     card: document.getElementById('code-recv-card'),
     metaEl: document.getElementById('code-recv-meta'),
@@ -2151,6 +2180,7 @@
   codeRecvForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!codeRecvInput || !codeRecvUi.card) return;
+    syncOtpSlots();
     codeRecvError.hidden = true;
     activeCodeRecv?.close?.();
     activeCodeRecv = null;

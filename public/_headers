@@ -27,6 +27,9 @@
 /icon.svg
   Cache-Control: public, max-age=31536000, immutable
 
+/og-card.png
+  Cache-Control: public, max-age=31536000, immutable
+
 /robots.txt
   Cache-Control: public, max-age=3600
 

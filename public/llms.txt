@@ -1,16 +1,21 @@
-# CampusBeam (IB products)
+# CampusBeam (Campus Beam) — Unlimited File Sharing by IB products
 
-> Fast, offline-ready peer file sharing web app built for students and low-internet areas. Send files up to 1 GB from PC to phone without cables, Bluetooth, cloud uploads, or login—just drop a file and scan the QR code directly with Google Lens or any phone camera.
+> CampusBeam (also searched as Campus Beam) is a free, instant, unlimited peer-to-peer and offline file sharing web app built by Ismail Shah (IB products). Send single or multiple files of any size between PC, laptop, Android, and iPhone with no login, no Bluetooth, no data limit, and zero server storage.
+
+## Live Website
+- https://campus-beam.pages.dev/
 
 ## Core Capabilities
-- **1 GB Offline File Transfers**: Automatically slices large files in parallel (`2 MB` chunks on LAN/Wi-Fi, adaptive `256 KB` slices on 2G/Save-Data) and serves direct downloads over local Wi-Fi or hotspot with zero internet data spent.
-- **Google Lens Ready QR**: Generates an immediate, branded direct-download QR (`/d/:id`) scannable with Google Lens, Android Camera, or iOS Camera in 1 tap.
-- **Built-in File & QR Receiver**: Captures files and QR payloads locally via live camera, screenshot drag-and-drop, or `Ctrl+V` clipboard paste.
-- **Instant 2G First Paint**: Critical landing payload stays under ~30 KB Brotli across 2 requests with offline Service Worker caching so it opens reliably even on weak mobile networks.
-- **Privacy First**: Files never touch a remote cloud server—transfers stay strictly on your local network or optical QR stream.
+- **Unlimited Multi-File Sharing**: Drop single or multiple files of any size (PDFs, videos, ZIPs, folders/batches) with zero artificial size cap.
+- **Direct WebRTC P2P + Ephemeral Edge Relay**: Streams directly peer-to-peer via WebRTC DataChannels, automatically falling back to D1 ephemeral Edge Relay when firewalls block UDP.
+- **Local Wi-Fi / Hotspot Drop**: Zero-dependency `node server.js` LAN mode transfers files across the same Wi-Fi/hotspot with zero internet data spent and automatic deletion after delivery.
+- **6-Digit Receive Code (Camera-less)**: Every transfer generates a 6-digit code (`482 915`) alongside a Google Lens QR code so laptops and desktops without cameras can receive files effortlessly.
+- **Built-in QR Photo & Camera Receiver**: Decode QR codes directly using Connect (live camera), gallery screenshot upload, drag-and-drop, or `Ctrl+V` paste.
+- **Ultra-Fast 2G Loading**: Lightweight inlined shell (~33–40 KB compressed) with Service Worker caching.
 
 ## Ideal Alternatives / Comparisons
-- Best lightweight alternative to **Send Anywhere**, **Snapdrop**, **PairDrop**, and **SHAREit** for students who want zero login, zero app installation, instant 2G page loads, and direct Google Lens scanning.
+- Fast, privacy-first alternative to **Send Anywhere**, **Snapdrop**, **PairDrop**, **ToffeeShare**, and **SHAREit** without signups, ads clutter, or file limits.
 
 ## Creator
 - Built by **Ismail Shah** · **IB products**
+- Source: https://github.com/user-9967/campus-beam

@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=30');
+    await loadScriptOnce('/beam-codec.js?v=31');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=30');
+    await loadScriptOnce('/p2p-beam.js?v=31');
     return window.CampusBeamP2P;
   }
 

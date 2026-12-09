@@ -1,11 +1,12 @@
 {
-  "name": "CampusBeam — Offline Student Share",
+  "name": "CampusBeam — Unlimited File Sharing",
   "short_name": "CampusBeam",
-  "description": "Share files and notes from computer to phone without internet or Bluetooth.",
+  "description": "Free unlimited multi-file sharing between PC, laptop, and phone via 6-digit code, QR, P2P, or local Wi-Fi.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f6f8fc",
-  "theme_color": "#1d4ed8",
+  "background_color": "#f2efe9",
+  "theme_color": "#c85828",
+  "categories": ["utilities", "productivity"],
   "icons": [
     {
       "src": "/icon.svg",

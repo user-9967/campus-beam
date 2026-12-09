@@ -388,7 +388,7 @@ async function runTests() {
     const leaveRes = await fetch(`${baseUrl}/api/presence/leave?cid=deadpeer1`, { method: 'POST' });
     assert.equal(leaveRes.status, 200);
 
-    const landingUrls = ['/', '/app.js?v=30', '/beam-codec.js?v=30', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
+    const landingUrls = ['/', '/app.js?v=31', '/beam-codec.js?v=31', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
     let totalCompressedBytes = 0;
     for (const u of landingUrls) {
       const r = await fetch(`${baseUrl}${u}`, { headers: { 'Accept-Encoding': 'gzip, br' } });

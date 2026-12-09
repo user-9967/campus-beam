@@ -10,7 +10,7 @@ const zlib = require('node:zlib');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const STORAGE_DIR = path.join(__dirname, 'shared-files');
 const MAX_NOTE_BYTES = 1024 * 1024; // 1 MB text/note limit
-const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GB file limit
+const MAX_FILE_BYTES = Number.MAX_SAFE_INTEGER; // No artificial file size cap
 const MAX_SLICE_BYTES = 8 * 1024 * 1024; // 8 MB per HTTP chunk safety cap
 
 const MIME_TYPES = {
@@ -67,8 +67,8 @@ function scoreInterface(name, address) {
   } else if (lower.includes('ethernet')) {
     score += 60;
   }
-  if (lower.includes('vmware') || lower.includes('virtualbox') || lower.includes('vethernet') || lower.includes('wsl') || lower.includes('hyper-v') || lower.includes('docker')) {
-    score -= 90;
+  if (lower.includes('vmware') || lower.includes('virtualbox') || lower.includes('vethernet') || lower.includes('wsl') || lower.includes('hyper-v') || lower.includes('docker') || lower.includes('tailscale') || lower.includes('network bridge') || lower.includes('tun') || lower.includes('tap') || lower.includes('loopback')) {
+    score -= 200;
   }
   if (address.startsWith('192.168.137.')) score += 50;
   if (address.startsWith('192.168.')) score += 20;
@@ -81,7 +81,7 @@ let cachedAddressesAt = 0;
 
 function getLocalAddresses() {
   const now = Date.now();
-  if (cachedAddresses && now - cachedAddressesAt < 5000) {
+  if (cachedAddresses && now - cachedAddressesAt < 1000) {
     return cachedAddresses;
   }
   const interfaces = os.networkInterfaces();
@@ -90,7 +90,13 @@ function getLocalAddresses() {
   for (const [name, entries] of Object.entries(interfaces)) {
     if (!entries) continue;
     for (const entry of entries) {
-      if (entry.family === 'IPv4' && !entry.internal) {
+      if (
+        entry.family === 'IPv4' &&
+        !entry.internal &&
+        !entry.address.startsWith('169.254.') &&
+        !entry.address.startsWith('127.') &&
+        entry.address !== '0.0.0.0'
+      ) {
         results.push({
           interfaceName: name,
           address: entry.address,
@@ -101,7 +107,9 @@ function getLocalAddresses() {
   }
 
   results.sort((a, b) => b.score - a.score);
-  cachedAddresses = results.map(({ interfaceName, address }) => ({ interfaceName, address }));
+  const preferred = results.filter((entry) => entry.score >= 0);
+  const finalList = preferred.length > 0 ? preferred : results;
+  cachedAddresses = finalList.map(({ interfaceName, address }) => ({ interfaceName, address }));
   cachedAddressesAt = now;
   return cachedAddresses;
 }
@@ -253,20 +261,38 @@ function createAppServer(options = {}) {
         removeSharedItem(entry.id);
       }
     }
-  }, 60 * 1000);
+    if (pruneDisconnectedPeers()) {
+      broadcast('presence', getPresenceSnapshot());
+    }
+  }, 30 * 1000);
   if (expirySweep.unref) expirySweep.unref();
 
   function pruneStaleReceivers() {
-    const cutoff = Date.now() - 15 * 60 * 1000;
+    const cutoff = Date.now() - 90 * 1000;
+    let changed = false;
     for (const [key, peer] of lensReceivers.entries()) {
       if (new Date(peer.lastActivity).getTime() < cutoff) {
         lensReceivers.delete(key);
+        changed = true;
       }
     }
+    return changed;
+  }
+
+  function pruneDisconnectedPeers() {
+    let changed = pruneStaleReceivers();
+    for (const [sock, peer] of activePeers.entries()) {
+      if (sock.destroyed || sock.writableEnded || !sock.socket || sock.socket.destroyed) {
+        activePeers.delete(sock);
+        sseClients.delete(sock);
+        changed = true;
+      }
+    }
+    return changed;
   }
 
   function getPresenceSnapshot() {
-    pruneStaleReceivers();
+    pruneDisconnectedPeers();
     const byId = new Map();
     for (const peer of activePeers.values()) {
       const existing = byId.get(peer.id);
@@ -504,6 +530,26 @@ function createAppServer(options = {}) {
         return sendJson(res, 400, { error: err.message });
       }
     }
+    if (req.method === 'POST' && pathname === '/api/presence/leave') {
+      try {
+        let cid = sanitizeFileName(reqUrl.searchParams.get('cid') || '').slice(0, 16);
+        if (!cid) {
+          const body = await readJsonBody(req, 2048).catch(() => ({}));
+          cid = sanitizeFileName(String(body.cid || '')).slice(0, 16);
+        }
+        if (cid) {
+          for (const [sock, peer] of activePeers.entries()) {
+            if (peer.id === cid) {
+              activePeers.delete(sock);
+              sseClients.delete(sock);
+              try { sock.end(); } catch {}
+            }
+          }
+          broadcast('presence', getPresenceSnapshot());
+        }
+      } catch {}
+      return sendJson(res, 200, { ok: true });
+    }
     if (req.method === 'GET' && pathname === '/api/ping') {
       return sendJson(res, 200, { ok: true, ts: Date.now() });
     }
@@ -571,23 +617,24 @@ function createAppServer(options = {}) {
           const body = await readJsonBody(req, 16 * 1024);
           const size = Number(body.size || 0);
           const total = Number(body.total || 0);
-          if (!Number.isFinite(size) || size <= 0 || size > 50 * 1024 * 1024) {
-            return sendJson(res, 413, { error: 'Relay fallback supports files up to 50 MB.' });
+          if (!Number.isFinite(size) || size <= 0) {
+            return sendJson(res, 413, { error: 'Relay payload size must be greater than 0.' });
           }
-          if (!Number.isInteger(total) || total < 1 || total > 200) {
+          if (!Number.isInteger(total) || total < 1) {
             return sendJson(res, 400, { error: 'Invalid relay slice count.' });
           }
           relayRooms.set(room, {
             meta: {
               name: String(body.name || 'shared-file').slice(0, 180),
               mime: String(body.mime || 'application/octet-stream').slice(0, 100),
+              files: Array.isArray(body.files) ? body.files.slice(0, 200) : null,
               size,
               total,
             },
             chunks: new Map(),
             expiresAt: now + 180 * 1000,
           });
-          return sendJson(res, 200, { ok: true, maxBytes: 50 * 1024 * 1024 });
+          return sendJson(res, 200, { ok: true });
         } catch (err) {
           return sendJson(res, 400, { error: err.message });
         }
@@ -595,7 +642,7 @@ function createAppServer(options = {}) {
       if (req.method === 'POST' && chunkParam !== null) {
         const idx = Number.parseInt(chunkParam, 10);
         const entry = relayRooms.get(room);
-        if (!entry || !Number.isInteger(idx) || idx < 0 || idx > 200) {
+        if (!entry || !Number.isInteger(idx) || idx < 0) {
           return sendJson(res, 400, { error: 'Invalid relay chunk request.' });
         }
         try {
@@ -636,6 +683,15 @@ function createAppServer(options = {}) {
       const isHostLocal = remoteAddr === '127.0.0.1' || remoteAddr === '::1' || remoteAddr === '::ffff:127.0.0.1';
       const now = new Date().toISOString();
 
+      // Replace stale socket if the same client ID or tab reconnected
+      for (const [oldSock, oldPeer] of activePeers.entries()) {
+        if (oldPeer.id === peerId) {
+          activePeers.delete(oldSock);
+          sseClients.delete(oldSock);
+          try { oldSock.end(); } catch {}
+        }
+      }
+
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache, no-transform',
@@ -655,16 +711,26 @@ function createAppServer(options = {}) {
       res.write(`event: sync\ndata: ${JSON.stringify({ items: items.map(publicItemSummary) })}\n\n`);
       broadcast('presence', getPresenceSnapshot());
 
-      const keepAlive = setInterval(() => {
-        if (!res.writableEnded) res.write(': keepalive\n\n');
-      }, 25000);
-
-      req.on('close', () => {
+      const disconnectClient = () => {
         clearInterval(keepAlive);
-        sseClients.delete(res);
-        activePeers.delete(res);
-        broadcast('presence', getPresenceSnapshot());
-      });
+        const had = activePeers.delete(res) | sseClients.delete(res);
+        if (had) broadcast('presence', getPresenceSnapshot());
+      };
+
+      const keepAlive = setInterval(() => {
+        if (res.writableEnded || res.destroyed) {
+          disconnectClient();
+          return;
+        }
+        try {
+          res.write(': keepalive\n\n');
+        } catch {
+          disconnectClient();
+        }
+      }, 15000);
+
+      req.on('close', disconnectClient);
+      res.on('error', disconnectClient);
       return;
     }
 
@@ -700,16 +766,16 @@ function createAppServer(options = {}) {
       }
     }
 
-    // 5a. Initialize a sliced chunked transfer (supports up to 1 GB cleanly)
+    // 5a. Initialize a sliced chunked transfer (supports unlimited file sizes)
     if (req.method === 'POST' && pathname === '/api/transfers/init') {
       try {
         const body = await readJsonBody(req, 64 * 1024);
         const rawSize = Number(body.size || 0);
         const totalChunks = Number(body.totalChunks || 0);
-        if (!Number.isFinite(rawSize) || rawSize <= 0 || rawSize > MAX_FILE_BYTES) {
-          return sendJson(res, 413, { error: 'File must be between 1 byte and 1 GB.' });
+        if (!Number.isFinite(rawSize) || rawSize <= 0) {
+          return sendJson(res, 413, { error: 'File must be at least 1 byte.' });
         }
-        if (!Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 200000) {
+        if (!Number.isInteger(totalChunks) || totalChunks < 1) {
           return sendJson(res, 400, { error: 'Invalid totalChunks count.' });
         }
 
@@ -724,6 +790,10 @@ function createAppServer(options = {}) {
         const senderCid = typeof body.senderCid === 'string'
           ? sanitizeFileName(body.senderCid).slice(0, 16)
           : '';
+        const rawBatchCode = typeof body.batchCode === 'string'
+          ? body.batchCode.replace(/\D/g, '').slice(0, 6)
+          : '';
+        const batchCode = rawBatchCode.length === 6 ? rawBatchCode : '';
 
         const chunksDir = path.join(storageDir, `tx-${id}`);
         fs.mkdirSync(chunksDir, { recursive: true });
@@ -740,6 +810,7 @@ function createAppServer(options = {}) {
           encSalt: typeof body.encSalt === 'string' ? body.encSalt.slice(0, 32) : '',
           sender,
           senderCid,
+          batchCode,
           chunksDir,
           receivedChunks: new Map(), // index -> { path, size, crc }
         });
@@ -831,7 +902,7 @@ function createAppServer(options = {}) {
 
       const item = {
         id: tx.id,
-        code: generateUniqueCode(),
+        code: tx.batchCode || generateUniqueCode(),
         kind: 'file',
         name: tx.name,
         mimeType: tx.mimeType,
@@ -859,12 +930,8 @@ function createAppServer(options = {}) {
       return sendJson(res, 201, { item: summary });
     }
 
-    // 5d. Legacy single-stream upload (kept for compatibility, up to 1 GB)
+    // 5d. Legacy single-stream upload (kept for compatibility, unlimited size)
     if (req.method === 'POST' && pathname === '/api/upload') {
-      const contentLength = Number(req.headers['content-length'] || 0);
-      if (contentLength > MAX_FILE_BYTES) {
-        return sendJson(res, 413, { error: 'File exceeds the 1 GB transfer limit.' });
-      }
 
       const rawName = req.headers['x-file-name'] || reqUrl.searchParams.get('name') || 'shared-file';
       const fileName = sanitizeFileName(String(rawName));
@@ -884,15 +951,6 @@ function createAppServer(options = {}) {
 
       req.on('data', (chunk) => {
         writtenBytes += chunk.length;
-        if (writtenBytes > MAX_FILE_BYTES) {
-          aborted = true;
-          req.destroy();
-          writeStream.destroy();
-          fs.rm(diskPath, { force: true }, () => {});
-          if (!res.headersSent) {
-            sendJson(res, 413, { error: 'File exceeds the 1 GB transfer limit.' });
-          }
-        }
       });
 
       req.on('aborted', () => {
@@ -970,12 +1028,13 @@ function createAppServer(options = {}) {
       return;
     }
 
-    // 6a-bis. Look up an active shared file by its 6-digit receive code (for camera-less PCs)
+    // 6a-bis. Look up active shared file(s) by 6-digit receive code (supports single or multi-file batch)
     if (req.method === 'GET' && pathname.startsWith('/api/code/')) {
       const code = decodeURIComponent(pathname.slice('/api/code/'.length)).replace(/\D/g, '');
-      const item = code ? items.find((entry) => entry.kind === 'file' && entry.code === code) : null;
-      if (!item) return sendJson(res, 404, { error: 'No active file found for that 6-digit code.' });
-      return sendJson(res, 200, { item: publicItemSummary(item) });
+      const matched = code ? items.filter((entry) => entry.kind === 'file' && entry.code === code) : [];
+      if (matched.length === 0) return sendJson(res, 404, { error: 'No active file found for that 6-digit code.' });
+      const summaries = matched.map(publicItemSummary);
+      return sendJson(res, 200, { item: summaries[0], items: summaries });
     }
 
     // 6b. Direct Google Lens / Phone Camera download route (/d/:id)

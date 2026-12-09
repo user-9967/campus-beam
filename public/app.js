@@ -44,14 +44,14 @@
       codec = window.CampusBeamCodec;
       return codec;
     }
-    await loadScriptOnce('/beam-codec.js?v=29');
+    await loadScriptOnce('/beam-codec.js?v=30');
     codec = window.CampusBeamCodec;
     return codec;
   }
 
   async function ensureP2pLoaded() {
     if (window.CampusBeamP2P) return window.CampusBeamP2P;
-    await loadScriptOnce('/p2p-beam.js?v=29');
+    await loadScriptOnce('/p2p-beam.js?v=30');
     return window.CampusBeamP2P;
   }
 
@@ -258,7 +258,33 @@
   const tabs = Array.from(tablist ? tablist.querySelectorAll('[role="tab"]') : []);
   const panels = tabs.map((tab) => document.querySelector(`[role="tabpanel"][aria-labelledby="${tab.id}"]`));
 
+  function clearTransferErrors() {
+    if (wifiTxWrap && wifiTxPct?.textContent === '!') {
+      wifiTxWrap.hidden = true;
+      if (wifiTxLabel) wifiTxLabel.textContent = '';
+      if (wifiTxPct) wifiTxPct.textContent = '0%';
+    }
+    if (codeRecvError) {
+      codeRecvError.hidden = true;
+      codeRecvError.textContent = '';
+    }
+    if (recvPinError) {
+      recvPinError.hidden = true;
+      recvPinError.textContent = '';
+    }
+    if (cameraContextNote) {
+      if (!window.isSecureContext && window.location.hostname !== 'localhost') {
+        cameraContextNote.hidden = false;
+        cameraContextNote.textContent = 'Live browser camera requires HTTPS or localhost. On plain HTTP links, enter the 6-digit code, choose a QR photo, or use Google Lens.';
+      } else {
+        cameraContextNote.hidden = true;
+        cameraContextNote.textContent = '';
+      }
+    }
+  }
+
   function selectTab(selectedTab, shouldFocus = false) {
+    clearTransferErrors();
     tabs.forEach((tab, idx) => {
       const isSelected = tab === selectedTab;
       tab.ariaSelected = String(isSelected);
@@ -536,25 +562,35 @@
     airgapTimer = null;
   }
 
-  async function showDirectLensQr(item) {
+  async function showDirectLensQr(itemOrBatch) {
     stopAirgapLoop();
     airgapSource = null;
     airgapStreamBar.hidden = true;
+    const batchItems = Array.isArray(itemOrBatch?.items) && itemOrBatch.items.length > 0 ? itemOrBatch.items : null;
+    const item = batchItems ? batchItems[0] : itemOrBatch;
     activeLensItem = item;
     await ensureQrGenLoaded();
 
     const baseUrl = (preferredLanUrl || window.location.origin).replace(/\/$/, '');
-    const directUrl = `${baseUrl}${item.directUrl || `/d/${encodeURIComponent(item.id)}`}`;
+    const isMulti = Boolean(batchItems && batchItems.length > 1);
+    const totalBatchBytes = batchItems ? batchItems.reduce((sum, entry) => sum + Number(entry.size || 0), 0) : item.size;
+    const directUrl = isMulti
+      ? `${baseUrl}/?batch=${encodeURIComponent(item.code)}`
+      : `${baseUrl}${item.directUrl || `/d/${encodeURIComponent(item.id)}`}`;
 
     lensPlaceholder.hidden = true;
     lensActiveBody.hidden = false;
-    lensHeading.textContent = 'Google Lens QR';
-    lensFileMeta.textContent = `${item.name} • ${formatBytes(item.size)}`;
-    lensModePill.textContent = item.encrypted ? 'PIN Protected' : '1-Tap Download';
+    lensHeading.textContent = isMulti ? 'Multi-File Share QR' : 'Google Lens QR';
+    lensFileMeta.textContent = isMulti
+      ? `${batchItems.length} files • ${formatBytes(totalBatchBytes)}`
+      : `${item.name} • ${formatBytes(item.size)}`;
+    lensModePill.textContent = isMulti ? `${batchItems.length} Files` : (item.encrypted ? 'PIN Protected' : '1-Tap Download');
     lensModePill.classList.add('pill-success');
-    lensQrCaption.textContent = item.encrypted
-      ? 'Point Google Lens here, open the link, and enter your PIN to decrypt & download.'
-      : 'Point Google Lens or your phone camera here — downloads immediately in 1 tap.';
+    lensQrCaption.textContent = isMulti
+      ? 'Point Google Lens or enter the 6-digit code to download all files cleanly.'
+      : (item.encrypted
+        ? 'Point Google Lens here, open the link, and enter your PIN to decrypt & download.'
+        : 'Point Google Lens or your phone camera here — downloads immediately in 1 tap.');
 
     lensUrlText.hidden = false;
     lensUrlText.textContent = directUrl;
@@ -606,20 +642,21 @@
     }
   }
 
-  async function handleDroppedOrPickedFile(file) {
-    if (!file || uploadBusy) return;
+  async function handleDroppedOrPickedFiles(rawFiles) {
+    const rawList = Array.from(rawFiles || []).filter(Boolean);
+    if (rawList.length === 0 || uploadBusy) return;
+    clearTransferErrors();
     await Promise.all([ensureCodecLoaded(), ensureQrGenLoaded()]);
-    if (file.size > codec.MAX_FILE_BYTES) {
-      senderFileTitle.textContent = 'File exceeds 1 GB limit';
-      senderFileMeta.textContent = `${file.name} (${formatBytes(file.size)}) is larger than 1 GB.`;
-      return;
-    }
-    if (file.size === 0) {
+
+    const files = rawList.filter((f) => f.size > 0);
+    if (files.length === 0) {
       senderFileTitle.textContent = 'Selected file is empty';
-      senderFileMeta.textContent = 'Drop a non-empty file under 1 GB.';
+      senderFileMeta.textContent = 'Drop one or more non-empty files.';
       return;
     }
 
+    const totalBatchBytes = files.reduce((sum, f) => sum + f.size, 0);
+    const displayLabel = files.length > 1 ? `${files.length} files` : files[0].name;
     const passcode = '';
 
     // Offline / Live Edge P2P fallback when local Node storage server isn't active
@@ -633,76 +670,81 @@
 
         try {
           const p2p = await ensureP2pLoaded();
-          senderFileTitle.textContent = file.name;
+          senderFileTitle.textContent = displayLabel;
           senderFileMeta.textContent = 'Preparing direct P2P room link…';
-          activeP2pSession = await p2p.createP2pSenderSession(file, {
+          activeP2pSession = await p2p.createP2pSenderSession(files, {
             onReady: ({ roomId, shareUrl }) => {
               lensPlaceholder.hidden = true;
               lensActiveBody.hidden = false;
               lensHeading.textContent = 'Share QR';
-              lensFileMeta.textContent = `${file.name} • ${formatBytes(file.size)}`;
-              lensModePill.textContent = 'Ready';
+              lensFileMeta.textContent = `${displayLabel} • ${formatBytes(totalBatchBytes)}`;
+              lensModePill.textContent = files.length > 1 ? `${files.length} Files` : 'Ready';
               lensModePill.classList.add('pill-success');
               lensQrCaption.textContent = 'Point Google Lens, or type the 6-digit code in Receiver on a PC without a camera.';
               if (lensShareCodeBox && lensShareCodeEl) {
                 lensShareCodeEl.textContent = formatShareCode(roomId);
+                const hintEl = lensShareCodeBox.querySelector('.muted-text');
+                if (hintEl) hintEl.textContent = 'Type in Receiver on your laptop or phone';
                 lensShareCodeBox.hidden = false;
               }
               lensUrlText.hidden = false;
               lensUrlText.textContent = shareUrl;
               lastQrInstance = drawQrToCanvas(lensQrCanvas, shareUrl, 240, true);
-              senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
-              senderFileMeta.textContent = 'Simple, private, and Lens-ready before you even grab your phone.';
+              senderFileTitle.textContent = 'Drop single or multiple files.';
+              senderFileMeta.textContent = 'No data limit — instant QR & 6-digit code before you even grab your phone.';
               wifiTxWrap.hidden = false;
               wifiTxProgress.max = 100;
               wifiTxProgress.value = 0;
-              wifiTxLabel.textContent = 'Waiting for phone camera scan…';
+              wifiTxLabel.textContent = 'Waiting for receiver to connect…';
               wifiTxPct.textContent = '0%';
             },
             onState: (msg) => {
               wifiTxLabel.textContent = msg;
             },
-            onProgress: ({ pct, mbps, via }) => {
+            onProgress: ({ pct, mbps, via, fileIndex, fileCount, fileName }) => {
               wifiTxProgress.value = pct;
               wifiTxPct.textContent = `${pct}%`;
+              const fileStep = fileCount > 1 ? ` [${fileIndex + 1}/${fileCount}: ${fileName}]` : '';
               wifiTxLabel.textContent = via === 'relay'
-                ? `Sending via Edge Relay (${mbps} MB/s)`
-                : `Sending P2P (${mbps} MB/s)`;
+                ? `Sending via Edge Relay${fileStep} (${mbps} MB/s)`
+                : `Sending P2P${fileStep} (${mbps} MB/s)`;
             },
             onDone: (info) => {
               wifiTxWrap.hidden = false;
               wifiTxProgress.value = 100;
               wifiTxPct.textContent = '100%';
               wifiTxLabel.textContent = info?.via === 'relay'
-                ? `Sent ${file.name} via Edge Relay!`
-                : `Sent ${file.name} directly P2P!`;
+                ? `Sent ${displayLabel} via Edge Relay!`
+                : `Sent ${displayLabel} directly P2P!`;
               lensModePill.textContent = 'Delivered';
-              senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
-              senderFileMeta.textContent = `${file.name} shared cleanly — nothing kept on server.`;
+              senderFileTitle.textContent = 'Drop single or multiple files.';
+              senderFileMeta.textContent = `${displayLabel} shared cleanly — nothing kept on server.`;
               hasCompletedTransfer = true;
               refreshActiveUsersSection();
-              announce(`${file.name} delivered`);
+              announce(`${displayLabel} delivered`);
             },
             onError: (err) => {
               wifiTxWrap.hidden = false;
-              wifiTxLabel.textContent = err.message || 'P2P transfer failed.';
+              wifiTxPct.textContent = '!';
+              wifiTxLabel.textContent = err.message || 'Transfer failed.';
             },
           });
           return;
         } catch (err) {
-          if (file.size > 16 * 1024) {
+          if (totalBatchBytes > 16 * 1024 || files.length > 1) {
             wifiTxWrap.hidden = false;
             wifiTxProgress.value = 0;
             wifiTxPct.textContent = '!';
-            wifiTxLabel.textContent = err?.message || 'Could not start Live P2P transfer.';
-            senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
-            senderFileMeta.textContent = 'Live P2P unavailable on this network — retry or run local Wi-Fi server.';
+            wifiTxLabel.textContent = err?.message || 'Could not start transfer.';
+            senderFileTitle.textContent = 'Drop single or multiple files.';
+            senderFileMeta.textContent = 'Network unreachable — retry or drop files again.';
             return;
           }
-          // Fall through seamlessly to air-gapped QR stream for tiny payloads or offline mode
+          // Fall through seamlessly to air-gapped QR stream for tiny single payloads or offline mode
         }
       }
 
+      const file = files[0];
       activeLensItem = null;
       airgapSource = new codec.ChunkedBeamSource({
         kind: 'file',
@@ -731,103 +773,121 @@
       return;
     }
 
-    // Standard Wi-Fi / Hotspot / Low-Network Adaptive 1 GB Sliced Transfer -> Instant Google Lens QR
+    // Standard Wi-Fi / Hotspot / Low-Network Adaptive Sliced Transfer (supports multiple files & any size)
     uploadBusy = true;
     const txProfile = getAdaptiveUploadProfile();
-    const totalChunks = Math.ceil(file.size / txProfile.sliceBytes);
-    const txSessionId = Math.random().toString(36).slice(2, 10);
-    const cipher = await codec.createSliceCipher(passcode, txSessionId);
+    const totalChunksAll = files.reduce((sum, f) => sum + Math.ceil(f.size / txProfile.sliceBytes), 0);
+    let globalCompletedChunks = 0;
+    let globalBytesSent = 0;
+    const startedAtAll = performance.now();
+    const uploadedItems = [];
+    let sharedBatchCode = '';
 
-    senderFileTitle.textContent = file.name;
-    senderFileMeta.textContent = `Slicing ${formatBytes(file.size)} into ${totalChunks} verified parts…`;
     wifiTxWrap.hidden = false;
-    wifiTxProgress.max = totalChunks;
+    wifiTxProgress.max = totalChunksAll;
     wifiTxProgress.value = 0;
-    wifiTxLabel.textContent = `Preparing ${totalChunks} slices…`;
     wifiTxPct.textContent = '0%';
 
     try {
-      const initRes = await fetch('/api/transfers/init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          size: file.size,
-          totalChunks,
-          chunkSize: txProfile.sliceBytes,
-          encrypted: Boolean(passcode),
-          encMode: cipher.mode,
-          encSalt: txSessionId,
-          sender: getLocalDeviceLabel(),
-          senderCid: localClientId,
-        }),
-      });
-      if (!initRes.ok) {
-        const err = await initRes.json().catch(() => ({}));
-        throw new Error(err.error || 'Could not start transfer.');
-      }
-      const { transferId } = await initRes.json();
+      for (let fi = 0; fi < files.length; fi += 1) {
+        const file = files[fi];
+        const totalChunks = Math.ceil(file.size / txProfile.sliceBytes);
+        const txSessionId = Math.random().toString(36).slice(2, 10);
+        const cipher = await codec.createSliceCipher(passcode, txSessionId);
 
-      const startedAt = performance.now();
-      let nextIdx = 0;
-      let completedChunks = 0;
-      let bytesSent = 0;
-      const workers = Math.min(txProfile.concurrency, totalChunks);
+        senderFileTitle.textContent = files.length > 1 ? `File ${fi + 1}/${files.length}: ${file.name}` : file.name;
+        senderFileMeta.textContent = `Slicing ${formatBytes(file.size)} into ${totalChunks} verified parts…`;
+        wifiTxLabel.textContent = files.length > 1
+          ? `Preparing ${file.name} (${fi + 1}/${files.length})…`
+          : `Preparing ${totalChunks} slices…`;
 
-      async function runUploadWorker() {
-        while (nextIdx < totalChunks) {
-          const i = nextIdx;
-          nextIdx += 1;
-          const start = i * txProfile.sliceBytes;
-          const end = Math.min(start + txProfile.sliceBytes, file.size);
-          const plainBuf = await file.slice(start, end).arrayBuffer();
-          const wireBytes = await cipher.protect(new Uint8Array(plainBuf), i);
-          const crc = codec.crc32(wireBytes);
-
-          let sent = false;
-          for (let attempt = 0; attempt < txProfile.retries && !sent; attempt += 1) {
-            const partRes = await fetch(`/api/transfers/${encodeURIComponent(transferId)}/chunk/${i}`, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/octet-stream',
-                'X-Chunk-Crc32': crc,
-              },
-              body: wireBytes,
-            });
-            if (partRes.ok) sent = true;
-          }
-          if (!sent) throw new Error(`Slice ${i + 1} failed CRC check.`);
-
-          completedChunks += 1;
-          bytesSent += end - start;
-          const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
-          const mbps = (bytesSent / (1024 * 1024) / elapsedSec).toFixed(1);
-          const pct = Math.round((completedChunks / totalChunks) * 100);
-          wifiTxProgress.value = completedChunks;
-          wifiTxPct.textContent = `${pct}%`;
-          wifiTxLabel.textContent = `Sending ${completedChunks} / ${totalChunks} slices (${mbps} MB/s)`;
+        const initRes = await fetch('/api/transfers/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            size: file.size,
+            totalChunks,
+            chunkSize: txProfile.sliceBytes,
+            encrypted: Boolean(passcode),
+            encMode: cipher.mode,
+            encSalt: txSessionId,
+            sender: getLocalDeviceLabel(),
+            senderCid: localClientId,
+            batchCode: sharedBatchCode,
+          }),
+        });
+        if (!initRes.ok) {
+          const err = await initRes.json().catch(() => ({}));
+          throw new Error(err.error || 'Could not start transfer.');
         }
+        const { transferId } = await initRes.json();
+
+        let nextIdx = 0;
+        const workers = Math.min(txProfile.concurrency, totalChunks);
+
+        async function runUploadWorker() {
+          while (nextIdx < totalChunks) {
+            const i = nextIdx;
+            nextIdx += 1;
+            const start = i * txProfile.sliceBytes;
+            const end = Math.min(start + txProfile.sliceBytes, file.size);
+            const plainBuf = await file.slice(start, end).arrayBuffer();
+            const wireBytes = await cipher.protect(new Uint8Array(plainBuf), i);
+            const crc = codec.crc32(wireBytes);
+
+            let sent = false;
+            for (let attempt = 0; attempt < txProfile.retries && !sent; attempt += 1) {
+              const partRes = await fetch(`/api/transfers/${encodeURIComponent(transferId)}/chunk/${i}`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/octet-stream',
+                  'X-Chunk-Crc32': crc,
+                },
+                body: wireBytes,
+              });
+              if (partRes.ok) sent = true;
+            }
+            if (!sent) throw new Error(`Slice ${i + 1} failed CRC check.`);
+
+            globalCompletedChunks += 1;
+            globalBytesSent += end - start;
+            const elapsedSec = Math.max(0.05, (performance.now() - startedAtAll) / 1000);
+            const mbps = (globalBytesSent / (1024 * 1024) / elapsedSec).toFixed(1);
+            const pct = Math.round((globalCompletedChunks / totalChunksAll) * 100);
+            wifiTxProgress.value = globalCompletedChunks;
+            wifiTxPct.textContent = `${pct}%`;
+            wifiTxLabel.textContent = files.length > 1
+              ? `File ${fi + 1}/${files.length}: ${globalCompletedChunks} / ${totalChunksAll} slices (${mbps} MB/s)`
+              : `Sending ${globalCompletedChunks} / ${totalChunksAll} slices (${mbps} MB/s)`;
+          }
+        }
+
+        await Promise.all(Array.from({ length: workers }, runUploadWorker));
+
+        const doneRes = await fetch(`/api/transfers/${encodeURIComponent(transferId)}/complete`, {
+          method: 'POST',
+        });
+        if (!doneRes.ok) throw new Error(`Failed to finalize ${file.name}.`);
+        const { item } = await doneRes.json();
+        uploadedItems.push(item);
+        if (!sharedBatchCode && item?.code) sharedBatchCode = item.code;
       }
-
-      await Promise.all(Array.from({ length: workers }, runUploadWorker));
-
-      const doneRes = await fetch(`/api/transfers/${encodeURIComponent(transferId)}/complete`, {
-        method: 'POST',
-      });
-      if (!doneRes.ok) throw new Error('Failed to finalize file.');
-      const { item } = await doneRes.json();
 
       wifiTxWrap.hidden = true;
-      senderFileTitle.textContent = 'Drop anything. Up to 1 GB.';
-      senderFileMeta.textContent = 'Simple, private, and Lens-ready before you even grab your phone.';
-      showDirectLensQr(item);
+      senderFileTitle.textContent = 'Drop single or multiple files.';
+      senderFileMeta.textContent = 'No data limit — instant QR & 6-digit code before you even grab your phone.';
+      await showDirectLensQr(uploadedItems.length > 1 ? { items: uploadedItems } : uploadedItems[0]);
       hasCompletedTransfer = true;
       refreshActiveUsersSection();
-      announce(`${file.name} is ready for Google Lens`);
+      announce(`${displayLabel} ready to share`);
       await fetchInbox();
     } catch (err) {
+      wifiTxPct.textContent = '!';
       wifiTxLabel.textContent = err.message;
+      senderFileTitle.textContent = 'Drop single or multiple files.';
+      senderFileMeta.textContent = 'No data limit — drop again to retry cleanly.';
       announce(err.message);
     } finally {
       uploadBusy = false;
@@ -836,7 +896,7 @@
   }
 
   senderFileInput?.addEventListener('change', () => {
-    if (senderFileInput.files?.[0]) handleDroppedOrPickedFile(senderFileInput.files[0]);
+    if (senderFileInput.files?.length) handleDroppedOrPickedFiles(senderFileInput.files);
   });
 
   senderFileBox?.addEventListener('dragover', (event) => {
@@ -847,7 +907,7 @@
   senderFileBox?.addEventListener('drop', (event) => {
     event.preventDefault();
     senderFileBox.classList.remove('is-dragover');
-    if (event.dataTransfer?.files?.[0]) handleDroppedOrPickedFile(event.dataTransfer.files[0]);
+    if (event.dataTransfer?.files?.length) handleDroppedOrPickedFiles(event.dataTransfer.files);
   });
 
   lensZoomBtn?.addEventListener('click', async () => {
@@ -2002,8 +2062,37 @@
           sharedItems = sharedItems.filter((existing) => existing.id !== id);
           renderInbox();
         });
+        events.addEventListener('error', () => {
+          if (!navigator.onLine) {
+            latestPresence = { activeCount: 0, users: [] };
+          }
+        });
+
+        const notifyLeave = () => {
+          try {
+            navigator.sendBeacon(`/api/presence/leave?cid=${encodeURIComponent(localClientId)}`);
+          } catch {}
+        };
+        window.addEventListener('pagehide', notifyLeave);
+        window.addEventListener('beforeunload', notifyLeave);
+
+        const refreshHostInfo = async () => {
+          try {
+            const r = await fetch('/api/info', { signal: AbortSignal.timeout(2500), cache: 'no-store' });
+            if (r.ok) {
+              const latest = await r.json();
+              if (latest.urls?.[0]?.url) preferredLanUrl = latest.urls[0].url;
+              clearTransferErrors();
+            }
+          } catch {}
+        };
+        window.addEventListener('online', refreshHostInfo);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') refreshHostInfo();
+        });
       }
     } catch {
+      latestPresence = { activeCount: 0, users: [] };
       await probeEdgeP2pFallback();
     }
     await checkIncomingBeamRoom();
@@ -2047,46 +2136,115 @@
     return { code: trimmed.replace(/[\s-]+/g, '') };
   }
 
-  async function startP2pReceiveIntoUi(roomCode, ui) {
+  function resetReceiveUi(ui) {
     ui.card.hidden = false;
     ui.saveEl.hidden = true;
     ui.saveEl.removeAttribute('href');
+    if (ui.saveAllBtn) ui.saveAllBtn.hidden = true;
+    if (ui.filesList) {
+      ui.filesList.hidden = true;
+      ui.filesList.replaceChildren();
+    }
     if (ui.errorEl) ui.errorEl.hidden = true;
     ui.progEl.value = 0;
     ui.pctEl.textContent = '0%';
+  }
+
+  function presentReceivedBatchInUi(ui, receivedFiles, subtitleText) {
+    ui.progEl.value = 100;
+    ui.pctEl.textContent = '100%';
+    if (ui.pillEl) ui.pillEl.textContent = 'Ready';
+    const files = Array.isArray(receivedFiles) ? receivedFiles : [receivedFiles];
+    const totalBytes = files.reduce((sum, f) => sum + Number(f.size || 0), 0);
+
+    if (files.length === 1) {
+      const f = files[0];
+      ui.metaEl.textContent = `${f.name} • ${formatBytes(f.size)}`;
+      ui.labelEl.textContent = subtitleText || `Received ${f.name}`;
+      if (ui.filesList) ui.filesList.hidden = true;
+      if (ui.saveAllBtn) ui.saveAllBtn.hidden = true;
+      ui.saveEl.href = f.url || f.directUrl || f.downloadUrl;
+      ui.saveEl.download = f.name;
+      ui.saveEl.textContent = `Save ${f.name}`;
+      ui.saveEl.hidden = false;
+      try {
+        ui.saveEl.click();
+      } catch {}
+      return;
+    }
+
+    ui.metaEl.textContent = `${files.length} files • ${formatBytes(totalBytes)}`;
+    ui.labelEl.textContent = subtitleText || `Received all ${files.length} files`;
+    ui.saveEl.hidden = true;
+    if (ui.filesList) {
+      const rows = files.map((f) => {
+        const li = document.createElement('li');
+        li.className = 'batch-file-row';
+        const meta = document.createElement('span');
+        meta.className = 'batch-file-meta';
+        meta.textContent = `${f.name} (${formatBytes(f.size)})`;
+        const link = document.createElement('a');
+        link.className = 'key-btn key-btn-ghost btn-sm';
+        link.href = f.url || f.directUrl || f.downloadUrl;
+        link.download = f.name;
+        link.textContent = 'Save';
+        li.append(meta, link);
+        return li;
+      });
+      ui.filesList.replaceChildren(...rows);
+      ui.filesList.hidden = false;
+    }
+    if (ui.saveAllBtn) {
+      ui.saveAllBtn.textContent = `Download All (${files.length})`;
+      ui.saveAllBtn.hidden = false;
+      ui.saveAllBtn.onclick = () => {
+        files.forEach((f, idx) => {
+          setTimeout(() => {
+            const a = document.createElement('a');
+            a.href = f.url || f.directUrl || f.downloadUrl;
+            a.download = f.name;
+            a.click();
+          }, idx * 250);
+        });
+      };
+    }
+  }
+
+  async function startP2pReceiveIntoUi(roomCode, ui) {
+    resetReceiveUi(ui);
     ui.metaEl.textContent = `Connecting to beam ${formatShareCode(roomCode)}…`;
     ui.labelEl.textContent = 'Waiting for sender…';
     if (ui.pillEl) ui.pillEl.textContent = 'Transfer';
 
     const p2p = await ensureP2pLoaded();
     return p2p.joinP2pReceiverSession(roomCode, {
+      onBatch: ({ count, totalSize }) => {
+        if (count > 1) {
+          ui.metaEl.textContent = `${count} files • ${formatBytes(totalSize)}`;
+        }
+      },
       onMeta: (m) => {
-        ui.metaEl.textContent = `${m.name} • ${formatBytes(m.size)}`;
+        ui.metaEl.textContent = m.count > 1
+          ? `File ${m.index + 1}/${m.count}: ${m.name} (${formatBytes(m.size)})`
+          : `${m.name} • ${formatBytes(m.size)}`;
         ui.labelEl.textContent = 'Receiving directly…';
       },
       onState: (msg) => {
         ui.labelEl.textContent = msg;
       },
-      onProgress: ({ pct, mbps }) => {
+      onProgress: ({ pct, mbps, fileIndex, fileCount, name }) => {
         ui.progEl.value = pct;
         ui.pctEl.textContent = `${pct}%`;
-        ui.labelEl.textContent = `Receiving (${mbps} MB/s)`;
+        ui.labelEl.textContent = fileCount > 1
+          ? `Receiving ${fileIndex + 1}/${fileCount}: ${name} (${mbps} MB/s)`
+          : `Receiving (${mbps} MB/s)`;
       },
-      onComplete: ({ name, url }) => {
-        ui.progEl.value = 100;
-        ui.pctEl.textContent = '100%';
-        ui.labelEl.textContent = `Received ${name}`;
-        if (ui.pillEl) ui.pillEl.textContent = 'Ready';
-        ui.saveEl.href = url;
-        ui.saveEl.download = name;
-        ui.saveEl.textContent = `Save ${name}`;
-        ui.saveEl.hidden = false;
-        try {
-          ui.saveEl.click();
-        } catch {}
+      onComplete: (result) => {
+        const list = Array.isArray(result?.files) && result.files.length > 0 ? result.files : [result];
+        presentReceivedBatchInUi(ui, list);
         hasCompletedTransfer = true;
         refreshActiveUsersSection();
-        announce(`${name} received cleanly`);
+        announce(list.length > 1 ? `All ${list.length} files received cleanly` : `${list[0].name} received cleanly`);
       },
       onError: (err) => {
         ui.metaEl.textContent = err?.message || 'P2P connection interrupted.';
@@ -2097,8 +2255,10 @@
   }
 
   async function checkIncomingBeamRoom() {
-    const beamRoom = new URLSearchParams(window.location.search).get('beam');
-    if (!beamRoom) return;
+    const params = new URLSearchParams(window.location.search);
+    const beamRoom = params.get('beam');
+    const batchCode = params.get('batch');
+    if (!beamRoom && !batchCode) return;
     const ui = {
       card: document.getElementById('p2p-recv-card'),
       metaEl: document.getElementById('p2p-recv-meta'),
@@ -2106,6 +2266,8 @@
       pctEl: document.getElementById('p2p-recv-pct'),
       progEl: document.getElementById('p2p-recv-progress'),
       saveEl: document.getElementById('p2p-recv-save'),
+      saveAllBtn: document.getElementById('p2p-recv-save-all'),
+      filesList: document.getElementById('p2p-recv-files'),
       pillEl: document.getElementById('p2p-recv-pill'),
     };
     const dismissEl = document.getElementById('p2p-recv-dismiss');
@@ -2116,6 +2278,21 @@
       activeRecv?.close?.();
       ui.card.hidden = true;
     }, { once: true });
+
+    if (batchCode) {
+      resetReceiveUi(ui);
+      try {
+        const res = await fetch(`/api/code/${encodeURIComponent(batchCode)}`, { cache: 'no-store' });
+        if (!res.ok) throw new Error('Shared files expired or removed.');
+        const data = await res.json();
+        const batchList = Array.isArray(data.items) && data.items.length > 0 ? data.items : [data.item];
+        presentReceivedBatchInUi(ui, batchList, `Ready from Code ${formatShareCode(batchCode)}`);
+      } catch (err) {
+        ui.metaEl.textContent = err.message || 'Shared files expired.';
+        ui.labelEl.textContent = 'Unavailable';
+      }
+      return;
+    }
 
     try {
       activeRecv = await startP2pReceiveIntoUi(beamRoom, ui);
@@ -2165,6 +2342,8 @@
     pctEl: document.getElementById('code-recv-pct'),
     progEl: document.getElementById('code-recv-progress'),
     saveEl: document.getElementById('code-recv-save'),
+    saveAllBtn: document.getElementById('code-recv-save-all'),
+    filesList: document.getElementById('code-recv-files'),
     pillEl: document.getElementById('code-recv-pill'),
     errorEl: codeRecvError,
   };
@@ -2203,25 +2382,16 @@
       if (serverAvailable && /^\d{6}$/.test(code)) {
         const res = await fetch(`/api/code/${encodeURIComponent(code)}`, { cache: 'no-store' });
         if (res.ok) {
-          const { item } = await res.json();
-          if (item.encrypted) {
-            openWifiUnlockDialog(item);
+          const data = await res.json();
+          const list = Array.isArray(data.items) && data.items.length > 0 ? data.items : [data.item];
+          if (list.length === 1 && list[0].encrypted) {
+            openWifiUnlockDialog(list[0]);
             return;
           }
-          codeRecvUi.card.hidden = false;
-          codeRecvUi.metaEl.textContent = `${item.name} • ${formatBytes(item.size)}`;
-          codeRecvUi.labelEl.textContent = `Ready from Code ${formatShareCode(code)}`;
-          codeRecvUi.progEl.value = 100;
-          codeRecvUi.pctEl.textContent = '100%';
+          resetReceiveUi(codeRecvUi);
           codeRecvUi.pillEl.textContent = 'Local Wi-Fi';
-          codeRecvUi.saveEl.href = item.directUrl || item.downloadUrl;
-          codeRecvUi.saveEl.download = item.name;
-          codeRecvUi.saveEl.textContent = `Save ${item.name}`;
-          codeRecvUi.saveEl.hidden = false;
-          try {
-            codeRecvUi.saveEl.click();
-          } catch {}
-          announce(`${item.name} ready from code ${code}`);
+          presentReceivedBatchInUi(codeRecvUi, list, `Ready from Code ${formatShareCode(code)}`);
+          announce(list.length > 1 ? `${list.length} files ready from code ${code}` : `${list[0].name} ready from code ${code}`);
           return;
         }
       }

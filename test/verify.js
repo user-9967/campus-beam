@@ -10,9 +10,9 @@ const { createAppServer, sanitizeFileName, crc32Hex, MAX_FILE_BYTES } = require(
 const codec = require('../public/beam-codec');
 
 async function runTests() {
-  console.log('1. Checking 1 GB ceiling & sanitizeFileName...');
-  assert.equal(MAX_FILE_BYTES, 1024 * 1024 * 1024);
-  assert.equal(codec.MAX_FILE_BYTES, 1024 * 1024 * 1024);
+  console.log('1. Checking unlimited data ceiling & sanitizeFileName...');
+  assert.ok(MAX_FILE_BYTES > 1024 * 1024 * 1024);
+  assert.ok(codec.MAX_FILE_BYTES > 1024 * 1024 * 1024);
   assert.equal(sanitizeFileName('../../etc/passwd'), 'passwd');
   assert.equal(sanitizeFileName('lecture%20notes%201.pdf'), 'lecture notes 1.pdf');
 
@@ -176,7 +176,7 @@ async function runTests() {
   try {
     const infoRes = await fetch(`${baseUrl}/api/info`);
     const info = await infoRes.json();
-    assert.equal(info.maxFileBytes, 1024 * 1024 * 1024);
+    assert.ok(info.maxFileBytes > 1024 * 1024 * 1024);
 
     // Presence & ping endpoints
     const pingRes = await fetch(`${baseUrl}/api/ping`);
@@ -358,8 +358,37 @@ async function runTests() {
     const infoPayload = await infoCheck.json();
     assert.ok(Array.isArray(infoPayload.items));
     assert.ok(infoPayload.items.some((entry) => entry.id === item.id));
+    assert.ok(!infoPayload.addresses.some((a) => a.address.startsWith('169.254.') || a.address.startsWith('127.')));
 
-    const landingUrls = ['/', '/app.js?v=29', '/beam-codec.js?v=29', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
+    // Verify multi-file batchCode sharing via 6-digit code + presence leave cleanup
+    const batchCode = '774411';
+    for (const fname of ['part-one.txt', 'part-two.txt']) {
+      const bInit = await fetch(`${baseUrl}/api/transfers/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: fname, mimeType: 'text/plain', size: 5, totalChunks: 1, chunkSize: 1024, batchCode }),
+      });
+      assert.equal(bInit.status, 201);
+      const { transferId: bid } = await bInit.json();
+      const bPart = Buffer.from('hello');
+      const bChunk = await fetch(`${baseUrl}/api/transfers/${bid}/chunk/0`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream', 'X-Chunk-Crc32': crc32Hex(bPart) },
+        body: bPart,
+      });
+      assert.equal(bChunk.status, 200);
+      const bDone = await fetch(`${baseUrl}/api/transfers/${bid}/complete`, { method: 'POST' });
+      assert.equal(bDone.status, 201);
+    }
+    const batchLookup = await fetch(`${baseUrl}/api/code/${batchCode}`);
+    assert.equal(batchLookup.status, 200);
+    const batchJson = await batchLookup.json();
+    assert.equal(batchJson.items.length, 2);
+
+    const leaveRes = await fetch(`${baseUrl}/api/presence/leave?cid=deadpeer1`, { method: 'POST' });
+    assert.equal(leaveRes.status, 200);
+
+    const landingUrls = ['/', '/app.js?v=30', '/beam-codec.js?v=30', '/vendor/qrcode.js', '/vendor/qrcode_UTF8.js'];
     let totalCompressedBytes = 0;
     for (const u of landingUrls) {
       const r = await fetch(`${baseUrl}${u}`, { headers: { 'Accept-Encoding': 'gzip, br' } });

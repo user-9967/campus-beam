@@ -2,9 +2,10 @@
 
 /**
  * Lazy-loaded Hybrid P2P + Ephemeral Edge Relay transfer engine for CampusBeam.
- * 1. Tries direct WebRTC DataChannel (up to 1 GB, $0 bandwidth) using strongly-consistent signaling.
- * 2. Automatically switches to Ephemeral Edge Relay (/api/relay, <= 50 MB, deleted chunk-by-chunk on receipt)
- *    if direct UDP is blocked by Tailscale / campus Wi-Fi / symmetric NAT / Windows Firewall.
+ * Supports single or multi-file batches with no artificial file size limits.
+ * 1. Tries direct WebRTC DataChannel ($0 bandwidth) using strongly-consistent signaling.
+ * 2. Automatically switches to Ephemeral Edge Relay (/api/relay, deleted chunk-by-chunk on receipt)
+ *    if direct UDP is blocked by firewall / symmetric NAT / AP isolation.
  */
 (() => {
   const RTC_CONFIG = {
@@ -20,7 +21,6 @@
   const P2P_CHUNK_BYTES = 64 * 1024;
   const MAX_BUFFERED_BYTES = 1024 * 1024;
   const RELAY_CHUNK_BYTES = 512 * 1024;
-  const MAX_RELAY_BYTES = 50 * 1024 * 1024;
   const WEBRTC_CONNECT_GRACE_MS = 4500;
 
   function makeRoomId() {
@@ -80,7 +80,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!res.ok) throw new Error('Could not publish P2P room signal.');
+    if (!res.ok) throw new Error('Could not publish room signal.');
   }
 
   async function getSignal(room, role) {
@@ -167,22 +167,40 @@
     }
   }
 
-  async function runEdgeRelaySender(roomId, file, callbacks, isClosed) {
-    if (file.size > MAX_RELAY_BYTES) {
-      throw new Error('Direct P2P was blocked by network firewall/NAT, and Edge Relay supports files up to 50 MB.');
-    }
-    const total = Math.ceil(file.size / RELAY_CHUNK_BYTES);
-    await postSignal(roomId, 'relay', { mode: 'relay', size: file.size, total });
+  async function runEdgeRelaySender(roomId, files, callbacks, isClosed) {
+    const totalSize = files.reduce((sum, f) => sum + f.size, 0);
+    let chunkCursor = 0;
+    const tasks = [];
+    const batchMeta = files.map((file, fileIdx) => {
+      const count = Math.ceil(file.size / RELAY_CHUNK_BYTES);
+      const offset = chunkCursor;
+      for (let localIdx = 0; localIdx < count; localIdx += 1) {
+        const start = localIdx * RELAY_CHUNK_BYTES;
+        const end = Math.min(start + RELAY_CHUNK_BYTES, file.size);
+        tasks.push({ globalIdx: chunkCursor + localIdx, file, start, end, fileIdx });
+      }
+      chunkCursor += count;
+      return {
+        name: file.name,
+        mime: file.type || 'application/octet-stream',
+        size: file.size,
+        offset,
+        count,
+      };
+    });
+
+    await postSignal(roomId, 'relay', { mode: 'relay', size: totalSize, total: chunkCursor, count: files.length });
     callbacks.onState?.('Direct UDP blocked — beaming via Edge Relay…');
 
     const initRes = await fetch(`/api/relay?room=${encodeURIComponent(roomId)}&action=init`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        name: file.name,
-        mime: file.type || 'application/octet-stream',
-        size: file.size,
-        total,
+        name: files.length > 1 ? `${files.length} files` : files[0].name,
+        mime: files[0].type || 'application/octet-stream',
+        files: files.length > 1 ? batchMeta : undefined,
+        size: totalSize,
+        total: chunkCursor,
       }),
     });
     if (!initRes.ok) {
@@ -191,34 +209,52 @@
     }
 
     const startedAt = performance.now();
-    let nextIdx = 0;
+    let nextTask = 0;
     let doneCount = 0;
     let sentBytes = 0;
 
     async function worker() {
-      while (nextIdx < total && !isClosed()) {
-        const i = nextIdx;
-        nextIdx += 1;
-        const start = i * RELAY_CHUNK_BYTES;
-        const end = Math.min(start + RELAY_CHUNK_BYTES, file.size);
-        const buf = await file.slice(start, end).arrayBuffer();
-        const res = await fetch(`/api/relay?room=${encodeURIComponent(roomId)}&chunk=${i}`, {
+      while (nextTask < tasks.length && !isClosed()) {
+        const t = tasks[nextTask];
+        nextTask += 1;
+        const buf = await t.file.slice(t.start, t.end).arrayBuffer();
+        const res = await fetch(`/api/relay?room=${encodeURIComponent(roomId)}&chunk=${t.globalIdx}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/octet-stream' },
           body: buf,
         });
-        if (!res.ok) throw new Error(`Edge Relay slice ${i + 1} failed.`);
+        if (!res.ok) throw new Error(`Edge Relay slice ${t.globalIdx + 1} failed.`);
         doneCount += 1;
-        sentBytes += end - start;
+        sentBytes += t.end - t.start;
         const elapsed = Math.max(0.05, (performance.now() - startedAt) / 1000);
         const mbps = (sentBytes / (1024 * 1024) / elapsed).toFixed(1);
-        const pct = Math.min(100, Math.round((doneCount / total) * 100));
-        callbacks.onProgress?.({ sentBytes, totalBytes: file.size, pct, mbps, via: 'relay' });
+        const pct = totalSize > 0 ? Math.min(100, Math.round((sentBytes / totalSize) * 100)) : 100;
+        callbacks.onProgress?.({
+          sentBytes,
+          totalBytes: totalSize,
+          pct,
+          mbps,
+          via: 'relay',
+          fileIndex: t.fileIdx,
+          fileCount: files.length,
+          fileName: t.file.name,
+        });
       }
     }
 
-    await Promise.all(Array.from({ length: Math.min(2, total) }, worker));
-    if (!isClosed()) callbacks.onDone?.({ via: 'relay' });
+    await Promise.all(Array.from({ length: Math.min(2, tasks.length) }, worker));
+    if (!isClosed()) callbacks.onDone?.({ via: 'relay', count: files.length, totalBytes: totalSize });
+  }
+
+  async function fetchRelayChunk(roomId, idx, isClosed) {
+    const deadline = Date.now() + 25000;
+    while (!isClosed() && Date.now() < deadline) {
+      const res = await fetch(`/api/relay?room=${encodeURIComponent(roomId)}&chunk=${idx}`, { cache: 'no-store' });
+      if (res.ok) return res.arrayBuffer();
+      if (res.status !== 404) throw new Error(`Relay slice ${idx + 1} failed.`);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    throw new Error(`Relay timed out on slice ${idx + 1}.`);
   }
 
   async function runEdgeRelayReceiver(roomId, callbacks, isClosed) {
@@ -239,43 +275,67 @@
       throw new Error('Edge Relay timed out waiting for sender.');
     }
 
-    callbacks.onMeta?.(meta);
-    const parts = new Array(meta.total);
+    const fileSpecs = Array.isArray(meta.files) && meta.files.length > 0
+      ? meta.files
+      : [{ name: meta.name, mime: meta.mime, size: meta.size, offset: 0, count: meta.total }];
+
+    callbacks.onBatch?.({ count: fileSpecs.length, totalSize: meta.size });
+    const receivedFiles = [];
     let gotBytes = 0;
     const startedAt = performance.now();
 
-    for (let i = 0; i < meta.total && !isClosed(); i += 1) {
-      let chunkBuf = null;
-      const chunkDeadline = Date.now() + 25000;
-      while (!isClosed() && Date.now() < chunkDeadline) {
-        const res = await fetch(`/api/relay?room=${encodeURIComponent(roomId)}&chunk=${i}`, { cache: 'no-store' });
-        if (res.ok) {
-          chunkBuf = await res.arrayBuffer();
-          break;
-        }
-        if (res.status !== 404) throw new Error(`Relay slice ${i + 1} failed.`);
-        await new Promise((r) => setTimeout(r, 250));
+    for (let fIdx = 0; fIdx < fileSpecs.length && !isClosed(); fIdx += 1) {
+      const spec = fileSpecs[fIdx];
+      callbacks.onMeta?.({
+        index: fIdx,
+        count: fileSpecs.length,
+        name: spec.name,
+        size: spec.size,
+        mimeType: spec.mime || 'application/octet-stream',
+        totalSize: meta.size,
+      });
+
+      const parts = new Array(spec.count);
+      for (let i = 0; i < spec.count && !isClosed(); i += 1) {
+        const buf = await fetchRelayChunk(roomId, spec.offset + i, isClosed);
+        parts[i] = buf;
+        gotBytes += buf.byteLength;
+        const elapsed = Math.max(0.05, (performance.now() - startedAt) / 1000);
+        const mbps = (gotBytes / (1024 * 1024) / elapsed).toFixed(1);
+        const pct = meta.size > 0 ? Math.min(100, Math.round((gotBytes / meta.size) * 100)) : 100;
+        callbacks.onProgress?.({
+          receivedBytes: gotBytes,
+          totalBytes: meta.size,
+          pct,
+          mbps,
+          name: spec.name,
+          fileIndex: fIdx,
+          fileCount: fileSpecs.length,
+        });
       }
-      if (!chunkBuf) throw new Error(`Relay timed out on slice ${i + 1}.`);
-      parts[i] = chunkBuf;
-      gotBytes += chunkBuf.byteLength;
-      const elapsed = Math.max(0.05, (performance.now() - startedAt) / 1000);
-      const mbps = (gotBytes / (1024 * 1024) / elapsed).toFixed(1);
-      const pct = Math.min(100, Math.round(((i + 1) / meta.total) * 100));
-      callbacks.onProgress?.({ receivedBytes: gotBytes, totalBytes: meta.size, pct, mbps, name: meta.name });
+
+      if (isClosed()) return;
+      const blob = new Blob(parts, { type: spec.mime || 'application/octet-stream' });
+      const url = URL.createObjectURL(blob);
+      const completed = { index: fIdx, count: fileSpecs.length, name: spec.name, size: spec.size, mimeType: spec.mime, blob, url };
+      receivedFiles.push(completed);
+      callbacks.onFileComplete?.(completed);
     }
 
     if (isClosed()) return;
     fetch(`/api/relay?room=${encodeURIComponent(roomId)}`, { method: 'DELETE' }).catch(() => {});
-    const blob = new Blob(parts, { type: meta.mime || 'application/octet-stream' });
-    const url = URL.createObjectURL(blob);
-    callbacks.onComplete?.({ name: meta.name, size: meta.size, mimeType: meta.mime, blob, url });
+    const primary = receivedFiles[0];
+    callbacks.onComplete?.({ ...primary, files: receivedFiles });
   }
 
-  async function createP2pSenderSession(file, callbacks = {}) {
+  async function createP2pSenderSession(filesOrFile, callbacks = {}) {
     if (typeof RTCPeerConnection !== 'function') {
       throw new Error('WebRTC P2P is unavailable in this browser.');
     }
+    const files = (Array.isArray(filesOrFile) ? filesOrFile : [filesOrFile]).filter((f) => f && f.size > 0);
+    if (files.length === 0) throw new Error('Select at least one non-empty file.');
+
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
     const roomId = await makeUniqueRoomId();
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const dc = pc.createDataChannel('campusbeam', { ordered: true });
@@ -310,7 +370,7 @@
       try { dc.close(); } catch {}
       try { pc.close(); } catch {}
       try {
-        await runEdgeRelaySender(roomId, file, callbacks, () => closed);
+        await runEdgeRelaySender(roomId, files, callbacks, () => closed);
         delivered = true;
       } catch (err) {
         callbacks.onError?.(err);
@@ -327,7 +387,7 @@
     trickle.flushNow();
 
     const shareUrl = `${window.location.origin}/?beam=${encodeURIComponent(roomId)}`;
-    callbacks.onReady?.({ roomId, shareUrl });
+    callbacks.onReady?.({ roomId, shareUrl, count: files.length, totalBytes });
 
     dc.onopen = async () => {
       if (closed || relayStarted) return;
@@ -335,48 +395,72 @@
       clearTimeout(relayWatchdog);
       trickle.stop();
       try {
-        callbacks.onState?.('Connected — beaming directly P2P…');
-        dc.send(JSON.stringify({
-          t: 'meta',
-          name: file.name,
-          size: file.size,
-          mimeType: file.type || 'application/octet-stream',
-        }));
+        callbacks.onState?.(files.length > 1
+          ? `Connected — beaming ${files.length} files directly P2P…`
+          : 'Connected — beaming directly P2P…');
+        dc.send(JSON.stringify({ t: 'batch', count: files.length, totalSize: totalBytes }));
 
         const startedAt = performance.now();
-        let offset = 0;
-        while (offset < file.size && !closed) {
-          if (dc.bufferedAmount >= MAX_BUFFERED_BYTES) {
-            await new Promise((resolve) => {
-              const onLow = () => {
-                clearTimeout(guard);
-                dc.removeEventListener('bufferedamountlow', onLow);
-                resolve();
-              };
-              const guard = setTimeout(() => {
-                dc.removeEventListener('bufferedamountlow', onLow);
-                resolve();
-              }, 80);
-              dc.addEventListener('bufferedamountlow', onLow);
+        let batchSent = 0;
+
+        for (let fi = 0; fi < files.length && !closed; fi += 1) {
+          const file = files[fi];
+          dc.send(JSON.stringify({
+            t: 'meta',
+            index: fi,
+            count: files.length,
+            name: file.name,
+            size: file.size,
+            mimeType: file.type || 'application/octet-stream',
+          }));
+
+          let offset = 0;
+          while (offset < file.size && !closed) {
+            if (dc.bufferedAmount >= MAX_BUFFERED_BYTES) {
+              await new Promise((resolve) => {
+                const onLow = () => {
+                  clearTimeout(guard);
+                  dc.removeEventListener('bufferedamountlow', onLow);
+                  resolve();
+                };
+                const guard = setTimeout(() => {
+                  dc.removeEventListener('bufferedamountlow', onLow);
+                  resolve();
+                }, 80);
+                dc.addEventListener('bufferedamountlow', onLow);
+              });
+            }
+            if (closed || dc.readyState !== 'open') break;
+            const end = Math.min(offset + P2P_CHUNK_BYTES, file.size);
+            const buf = await file.slice(offset, end).arrayBuffer();
+            dc.send(buf);
+            offset = end;
+
+            const currentTotal = batchSent + offset;
+            const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
+            const mbps = (currentTotal / (1024 * 1024) / elapsedSec).toFixed(1);
+            const pct = totalBytes > 0 ? Math.min(100, Math.round((currentTotal / totalBytes) * 100)) : 100;
+            callbacks.onProgress?.({
+              sentBytes: currentTotal,
+              totalBytes,
+              pct,
+              mbps,
+              fileIndex: fi,
+              fileCount: files.length,
+              fileName: file.name,
             });
           }
-          if (closed || dc.readyState !== 'open') break;
-          const end = Math.min(offset + P2P_CHUNK_BYTES, file.size);
-          const buf = await file.slice(offset, end).arrayBuffer();
-          dc.send(buf);
-          offset = end;
 
-          const elapsedSec = Math.max(0.05, (performance.now() - startedAt) / 1000);
-          const mbps = (offset / (1024 * 1024) / elapsedSec).toFixed(1);
-          const pct = Math.min(100, Math.round((offset / file.size) * 100));
-          callbacks.onProgress?.({ sentBytes: offset, totalBytes: file.size, pct, mbps });
+          if (closed || dc.readyState !== 'open') break;
+          batchSent += file.size;
+          dc.send(JSON.stringify({ t: 'eof', index: fi }));
         }
 
-        if (!closed && dc.readyState === 'open' && offset >= file.size) {
-          dc.send(JSON.stringify({ t: 'eof' }));
+        if (!closed && dc.readyState === 'open') {
+          dc.send(JSON.stringify({ t: 'batch-done' }));
           await waitForBufferDrain(dc, () => closed);
           delivered = true;
-          callbacks.onDone?.({ via: 'p2p' });
+          callbacks.onDone?.({ via: 'p2p', count: files.length, totalBytes });
         }
       } catch (err) {
         callbacks.onError?.(err);
@@ -428,9 +512,12 @@
     let relayStarted = false;
     let completed = false;
     let relayPoll = null;
-    const chunks = [];
-    let meta = { name: 'campusbeam-file', size: 0, mimeType: 'application/octet-stream' };
-    let receivedBytes = 0;
+    let batchCount = 1;
+    let batchTotalSize = 0;
+    let batchReceivedBytes = 0;
+    let chunks = [];
+    const receivedFiles = [];
+    let meta = { index: 0, count: 1, name: 'campusbeam-file', size: 0, mimeType: 'application/octet-stream' };
     let startedAt = 0;
 
     const trickle = attachTrickleIce(pc, roomId, 'cand-r', 'cand-s', () => closed || relayStarted);
@@ -465,36 +552,63 @@
         dcOpened = true;
         clearInterval(relayPoll);
         trickle.stop();
-        callbacks.onMeta?.(meta);
+        startedAt = performance.now();
       };
       dc.onmessage = (msgEv) => {
         if (relayStarted) return;
         if (typeof msgEv.data === 'string') {
           try {
             const msg = JSON.parse(msgEv.data);
-            if (msg.t === 'meta') {
+            if (msg.t === 'batch') {
+              batchCount = Number(msg.count || 1);
+              batchTotalSize = Number(msg.totalSize || 0);
+              callbacks.onBatch?.({ count: batchCount, totalSize: batchTotalSize });
+            } else if (msg.t === 'meta') {
+              chunks = [];
               meta = {
+                index: Number(msg.index || 0),
+                count: Number(msg.count || batchCount || 1),
                 name: msg.name || 'shared-file',
                 size: Number(msg.size || 0),
                 mimeType: msg.mimeType || 'application/octet-stream',
+                totalSize: batchTotalSize || Number(msg.size || 0),
               };
-              startedAt = performance.now();
+              if (!startedAt) startedAt = performance.now();
               callbacks.onMeta?.(meta);
             } else if (msg.t === 'eof') {
-              completed = true;
               const blob = new Blob(chunks, { type: meta.mimeType });
               const url = URL.createObjectURL(blob);
-              callbacks.onComplete?.({ ...meta, blob, url });
+              chunks = [];
+              const fileObj = { ...meta, blob, url };
+              receivedFiles.push(fileObj);
+              callbacks.onFileComplete?.(fileObj);
+              if (meta.count === 1 && !completed) {
+                completed = true;
+                callbacks.onComplete?.({ ...fileObj, files: receivedFiles });
+              }
+            } else if (msg.t === 'batch-done' && !completed) {
+              completed = true;
+              const primary = receivedFiles[0];
+              callbacks.onComplete?.({ ...primary, files: receivedFiles });
             }
           } catch {}
           return;
         }
         chunks.push(msgEv.data);
-        receivedBytes += msgEv.data.byteLength;
+        batchReceivedBytes += msgEv.data.byteLength;
+        const denom = batchTotalSize || meta.size;
         const elapsedSec = Math.max(0.05, (performance.now() - (startedAt || performance.now())) / 1000);
-        const mbps = (receivedBytes / (1024 * 1024) / elapsedSec).toFixed(1);
-        const pct = meta.size > 0 ? Math.min(100, Math.round((receivedBytes / meta.size) * 100)) : 0;
-        callbacks.onProgress?.({ receivedBytes, totalBytes: meta.size, pct, mbps, name: meta.name });
+        const mbps = (batchReceivedBytes / (1024 * 1024) / elapsedSec).toFixed(1);
+        const pct = denom > 0 ? Math.min(100, Math.round((batchReceivedBytes / denom) * 100)) : 0;
+        callbacks.onProgress?.({
+          receivedBytes: batchReceivedBytes,
+          totalBytes: denom,
+          pct,
+          mbps,
+          name: meta.name,
+          fileIndex: meta.index,
+          fileCount: meta.count,
+        });
       };
     };
 

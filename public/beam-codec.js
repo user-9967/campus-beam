@@ -7,7 +7,7 @@
 }(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const MAX_FILE_BYTES = 1024 * 1024 * 1024; // 1 GB limit
+  const MAX_FILE_BYTES = Number.MAX_SAFE_INTEGER; // No artificial file size cap
   const SINGLE_QR_MAX_UTF8_BYTES = 500;
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8');
